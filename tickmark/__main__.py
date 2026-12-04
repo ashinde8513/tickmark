@@ -23,8 +23,9 @@ def run(tickers):
     return out
 
 
-def render(companies):
-    payload = {"built": date.today().isoformat(), "companies": companies}
+def render(companies, remote=None):
+    """remote: {"data": "data/", "featured": [[ticker, level], ...]} makes the page fetch companies on demand."""
+    payload = {"built": date.today().isoformat(), "companies": companies, "remote": remote}
     # No raw "<" inside the script element: blocks </script> and <!-- tricks from SEC-sourced strings.
     blob = json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")
     return TEMPLATE.read_text().replace("/*DATA*/null", blob)
