@@ -1,39 +1,73 @@
 """Turn SEC XBRL company facts into annual figures, earnings-quality scores and plain-English flags."""
 from datetime import date
 
+MONEY = "money"  # stands for the company's reporting currency, chosen per company in extract()
+ANNUAL_FORMS = ("10-K", "20-F", "40-F")  # domestic, foreign private issuer, Canadian (amendments included)
+
 # Each line item: (kind, [us-gaap concepts in priority order], unit).
-# Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year.
+# Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year (see extract).
 ITEMS = {
     "rev": ("flow", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
-                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"], "USD"),
-    "cogs": ("flow", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"], "USD"),
-    "sga": ("flow", ["SellingGeneralAndAdministrativeExpense"], "USD"),
-    "s_m": ("flow", ["SellingAndMarketingExpense"], "USD"),
-    "g_a": ("flow", ["GeneralAndAdministrativeExpense"], "USD"),
+                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"], MONEY),
+    "cogs": ("flow", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"], MONEY),
+    "sga": ("flow", ["SellingGeneralAndAdministrativeExpense"], MONEY),
+    "s_m": ("flow", ["SellingAndMarketingExpense"], MONEY),
+    "g_a": ("flow", ["GeneralAndAdministrativeExpense"], MONEY),
     # Pre-tax income stands in when a filer tags no operating income (e.g. Nike): conservative, it's after interest.
     "ebit": ("flow", ["OperatingIncomeLoss",
-                      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"], "USD"),
-    "ni": ("flow", ["NetIncomeLoss", "ProfitLoss"], "USD"),
-    "ni_cont": ("flow", ["IncomeLossFromContinuingOperations", "NetIncomeLoss", "ProfitLoss"], "USD"),
+                      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"], MONEY),
+    "ni": ("flow", ["NetIncomeLoss", "ProfitLoss"], MONEY),
+    "ni_cont": ("flow", ["IncomeLossFromContinuingOperations", "NetIncomeLoss", "ProfitLoss"], MONEY),
     "cfo": ("flow", ["NetCashProvidedByUsedInOperatingActivities",
-                     "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], "USD"),
+                     "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], MONEY),
     "dep": ("flow", ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization",
-                     "DepreciationAmortizationAndAccretionNet", "Depreciation"], "USD"),
+                     "DepreciationAmortizationAndAccretionNet", "Depreciation"], MONEY),
     "shares": ("flow", ["WeightedAverageNumberOfDilutedSharesOutstanding"], "shares"),
-    "rec": ("instant", ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"], "USD"),
-    "inv": ("instant", ["InventoryNet"], "USD"),
-    "ap": ("instant", ["AccountsPayableCurrent"], "USD"),
-    "ca": ("instant", ["AssetsCurrent"], "USD"),
+    "rec": ("instant", ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"], MONEY),
+    "inv": ("instant", ["InventoryNet"], MONEY),
+    "ap": ("instant", ["AccountsPayableCurrent"], MONEY),
+    "ca": ("instant", ["AssetsCurrent"], MONEY),
     "ppe": ("instant", ["PropertyPlantAndEquipmentNet",
-                        "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"], "USD"),
-    "ta": ("instant", ["Assets"], "USD"),
-    "cl": ("instant", ["LiabilitiesCurrent"], "USD"),
-    "ltd": ("instant", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt"], "USD"),
-    "tl": ("instant", ["Liabilities"], "USD"),
-    "eq": ("instant", ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD"),
-    "eq_all": ("instant", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], "USD"),
-    "le": ("instant", ["LiabilitiesAndStockholdersEquity"], "USD"),
-    "re": ("instant", ["RetainedEarningsAccumulatedDeficit"], "USD"),
+                        "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"], MONEY),
+    "ta": ("instant", ["Assets"], MONEY),
+    "cl": ("instant", ["LiabilitiesCurrent"], MONEY),
+    "ltd": ("instant", ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt"], MONEY),
+    "tl": ("instant", ["Liabilities"], MONEY),
+    "eq": ("instant", ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], MONEY),
+    "eq_all": ("instant", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], MONEY),
+    "le": ("instant", ["LiabilitiesAndStockholdersEquity"], MONEY),
+    "re": ("instant", ["RetainedEarningsAccumulatedDeficit"], MONEY),
+}
+
+# The same line items in the IFRS taxonomy (ifrs-full), used by most foreign filers on 20-F and 40-F.
+IFRS = {
+    "rev": ["Revenue", "RevenueFromContractsWithCustomers"],
+    "cogs": ["CostOfSales"],
+    "sga": ["SellingGeneralAndAdministrativeExpense", "DistributionAndAdministrativeExpense"],
+    "s_m": ["SalesAndMarketingExpense", "DistributionCosts", "SellingExpense"],
+    "g_a": ["GeneralAndAdministrativeExpense", "AdministrativeExpense"],
+    "ebit": ["ProfitLossFromOperatingActivities", "ProfitLossBeforeTax"],
+    "ni": ["ProfitLossAttributableToOwnersOfParent", "ProfitLoss"],
+    "ni_cont": ["ProfitLossFromContinuingOperations", "ProfitLoss"],
+    "cfo": ["CashFlowsFromUsedInOperatingActivities"],
+    "dep": ["DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense",
+            "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
+            "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
+            "AdjustmentsForDepreciationExpense", "DepreciationExpense", "DepreciationPropertyPlantAndEquipment"],
+    "shares": ["AdjustedWeightedAverageShares", "WeightedAverageShares"],
+    "rec": ["CurrentTradeReceivables", "TradeAndOtherCurrentReceivables", "TradeReceivables", "TradeAndOtherReceivables"],
+    "inv": ["Inventories"],
+    "ap": ["TradeAndOtherCurrentPayablesToTradeSuppliers", "TradeAndOtherCurrentPayables"],
+    "ca": ["CurrentAssets", "CurrentAssetsOtherThanAssetsOrDisposalGroupsClassifiedAsHeldForSaleOrAsHeldForDistributionToOwners"],
+    "ppe": ["PropertyPlantAndEquipment", "PropertyPlantAndEquipmentIncludingRightofuseAssets"],
+    "ta": ["Assets"],
+    "cl": ["CurrentLiabilities", "CurrentLiabilitiesOtherThanLiabilitiesIncludedInDisposalGroupsClassifiedAsHeldForSale"],
+    "ltd": ["LongtermBorrowings", "Borrowings"],  # Borrowings includes short-term: fine for year-over-year ratios
+    "tl": ["Liabilities"],
+    "eq": ["EquityAttributableToOwnersOfParent", "Equity"],
+    "eq_all": ["Equity", "EquityAttributableToOwnersOfParent"],
+    "le": ["EquityAndLiabilities"],
+    "re": ["RetainedEarnings"],
 }
 
 # Beneish (1999) sample means: manipulators vs non-manipulators.
@@ -50,51 +84,101 @@ BENEISH = {  # name: (weight, manipulator mean, non-manipulator mean, plain mean
 M_THRESHOLD = -1.78
 
 
-def _annual(facts, concepts, kind, unit):
-    """end date -> value, from 10-K filings only, latest filing wins (picks up restatements)."""
-    out = {}
+# IFRS fallbacks for these differ in scope (trade vs trade-and-other receivables, long-term vs all borrowings,
+# owners' vs total profit, diluted vs basic shares): one concept per company, never a mix across years.
+LOCKED = {"rec", "ltd", "ap", "ppe", "dep", "ebit", "ni", "shares"}
+
+
+def _annual(facts, concept, kind, unit):
+    """end date -> value for one concept, from annual filings only, latest filing wins (picks up restatements)."""
+    best = {}
+    for f in facts.get(concept, {}).get("units", {}).get(unit, []):
+        if not f.get("form", "").startswith(ANNUAL_FORMS):
+            continue
+        if kind == "flow":
+            if "start" not in f:
+                continue
+            days = (date.fromisoformat(f["end"]) - date.fromisoformat(f["start"])).days
+            if not 350 <= days <= 380:
+                continue
+        elif "start" in f:
+            continue
+        key = (f["filed"], f["form"])  # same-day tie: "10-K/A" sorts after "10-K", so the amendment wins
+        if f["end"] not in best or key > best[f["end"]][0]:
+            best[f["end"]] = (key, f["val"])
+    return {end: val for end, (_, val) in best.items()}
+
+
+def _currency(facts, concepts):
+    """The reporting currency: the unit of the newest annual fact on core lines, the most-used unit on ties.
+    A convenience translation (a USD column beside JPY in a Japanese 20-F) shares the newest date but has fewer
+    facts, so it loses; a company that changed its reporting currency gets the new one."""
+    seen = {}  # unit -> (newest end, count)
     for c in concepts:
-        best = {}
-        for f in facts.get(c, {}).get("units", {}).get(unit, []):
-            if not f.get("form", "").startswith("10-K"):
-                continue
-            if kind == "flow":
-                if "start" not in f:
-                    continue
-                days = (date.fromisoformat(f["end"]) - date.fromisoformat(f["start"])).days
-                if not 350 <= days <= 380:
-                    continue
-            elif "start" in f:
-                continue
-            key = (f["filed"], f["form"])  # same-day tie: "10-K/A" sorts after "10-K", so the amendment wins
-            if f["end"] not in best or key > best[f["end"]][0]:
-                best[f["end"]] = (key, f["val"])
-        for end, (_, val) in best.items():
-            out.setdefault(end, val)
-    return out
+        for unit, fs in facts.get(c, {}).get("units", {}).items():
+            ends = [f["end"] for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)]
+            if ends and len(unit) == 3 and unit.isascii() and unit.isalpha() and unit.isupper():  # ISO 4217 code
+                newest, n = seen.get(unit, ("", 0))
+                seen[unit] = (max(newest, max(ends)), n + len(ends))
+    return max(seen, key=seen.get) if seen else "USD"
+
+
+def _one(maps, keep):
+    """One concept for a whole series: the first in priority order that covers the two newest years (the pair
+    the findings compare), else the newest year, else whichever covers the most years."""
+    for need in (keep[-2:], keep[-1:]):
+        for m in maps:
+            if all(e in m for e in need):
+                return m
+    return max(maps, key=lambda m: sum(e in m for e in keep), default={})
+
+
+def _form(facts, concepts):
+    """The annual form of the newest figures (10-K, 20-F or 40-F), for wording and filing links."""
+    newest = max(((f["end"], f["filed"], f["form"][:4]) for c in concepts for fs in facts.get(c, {}).get("units", {}).values()
+                  for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)), default=None)
+    return newest[2] if newest else "10-K"
 
 
 def extract(companyfacts, years=6):
-    gaap = companyfacts.get("facts", {}).get("us-gaap", {})
-    series = {k: _annual(gaap, cs, kind, unit) for k, (kind, cs, unit) in ITEMS.items()}
-    anchor = max(series["rev"], series["ni"], key=len)  # revenue on ties
-    ends = sorted(anchor)
+    """-> (rows oldest first, {"currency", "form", "taxonomy"})."""
+    facts = companyfacts.get("facts", {})
+    options = []
+    for tax, names in (("us-gaap", {k: v[1] for k, v in ITEMS.items()}), ("ifrs-full", IFRS)):
+        if facts.get(tax):
+            cur = _currency(facts[tax], names["rev"] + names["ni"] + names["ta"])
+            maps = {k: [_annual(facts[tax], c, kind, cur if unit == MONEY else unit) for c in names[k]]
+                    for k, (kind, _, unit) in ITEMS.items()}
+            ends = max((set().union(*maps[k]) for k in ("rev", "ni")), key=len)  # revenue on ties
+            options.append((len(ends) >= 2, max(ends, default=""), len(ends), tax == "us-gaap", ends, maps, cur, tax, names))
+    if not options:
+        return [], {"currency": "USD", "form": "10-K", "taxonomy": None}
+    # A taxonomy with two or more years first; then the newest fiscal year wins (Toyota and Sony moved from
+    # US GAAP to IFRS); then the most years.
+    _, _, _, _, ends, maps, cur, tax, names = max(options, key=lambda o: o[:4])
+    meta = {"currency": cur, "form": _form(facts[tax], names["rev"] + names["ni"]), "taxonomy": tax}
     # Drop fiscal-year ends that are too close together (transition periods and stray comparatives).
     keep = []
-    for e in ends:
+    for e in sorted(ends):
         if not keep or (date.fromisoformat(e) - date.fromisoformat(keep[-1])).days > 300:
             keep.append(e)
         else:
             keep[-1] = e
+    keep = keep[-years:]
+    # Concepts fill gaps year by year in priority order (filers move between synonyms over time). Under IFRS the
+    # LOCKED items take a single concept instead: a blank year beats a false jump between two definitions.
+    # US GAAP keeps the year-by-year fill for now: changing it moves existing results, so measure first.
+    series = {k: _one(ms, keep) if tax == "ifrs-full" and k in LOCKED else {e: v for m in reversed(ms) for e, v in m.items()}
+              for k, ms in maps.items()}
     rows = []
-    for e in keep[-years:]:
+    for e in keep:
         r = {"end": e, **{k: s.get(e) for k, s in series.items()}}
-        if r["tl"] is None and r["le"] is not None and r["eq_all"] is not None:
-            r["tl"] = r["le"] - r["eq_all"]
+        if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
+            r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
         if r["sga"] is None and r["s_m"] is not None and r["g_a"] is not None:
             r["sga"] = r["s_m"] + r["g_a"]
         rows.append(r)
-    return rows
+    return rows, meta
 
 
 def div(a, b):
@@ -168,7 +252,8 @@ def metrics(rows, financial=False):
         y = {"end": c["end"]}
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
         y["gm"] = div(sub(c["rev"], c["cogs"]), c["rev"])
-        y["cash_conv"] = div(c["cfo"], c["ni"]) if (c["ni"] or 0) > 0 else None
+        cc = div(c["cfo"], c["ni"]) if (c["ni"] or 0) > 0 else None
+        y["cash_conv"] = cc if cc is not None and cc <= 10 else None  # net income near zero: the ratio explodes (BP: 445x)
         y["dso"] = None if div(c["rec"], c["rev"]) is None else 365 * c["rec"] / c["rev"]
         y["dio"] = None if div(c["inv"], c["cogs"]) is None else 365 * c["inv"] / c["cogs"]
         y["dpo"] = None if div(c["ap"], c["cogs"]) is None else 365 * c["ap"] / c["cogs"]
@@ -247,14 +332,14 @@ def flags(years, financial):
 
 
 def analyze(ticker, cik, name, companyfacts):
-    rows = extract(companyfacts)
+    rows, meta = extract(companyfacts)
     if len(rows) < 2:
-        raise ValueError(f"{ticker}: fewer than two 10-K years in SEC XBRL data")
+        raise ValueError(f"{ticker}: fewer than two annual-report years in SEC XBRL data")
     financial = rows[-1]["ca"] is None and rows[-1]["cogs"] is None
     years = metrics(rows, financial)
     return {
         "ticker": ticker.upper(), "cik": cik, "name": companyfacts.get("entityName") or name,
-        "financial": financial, "years": years,
+        "financial": financial, "years": years, **meta,
         "flags": [{"level": l, "title": t, "detail": d} for l, t, d in flags(years, financial)],
-        "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik:010d}&type=10-K",
+        "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik:010d}&type={meta['form']}",
     }

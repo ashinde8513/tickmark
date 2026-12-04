@@ -9,7 +9,7 @@
 <style>
 /* VOICE work: a forensic accountant's screen, held to a financial paper's graphics desk
    IDEA an auditor's working paper: every finding gets a tickmark in the margin
-   PICTURE four small multiples (Beneish M, Altman Z'', Piotroski F, cash conversion) across six 10-K years, warning zones shaded
+   PICTURE four small multiples (Beneish M, Altman Z'', Piotroski F, cash conversion) across six annual-report years, warning zones shaded
    COLOUR white, ink #101418, one yellow slab #ffd84a behind the verdict, audit-pencil red, slate
    TYPE Manrope 800 + Manrope
    LAYOUT search bar; verdict slab left + charts right; findings beside Beneish; Piotroski; statements; method. Stacks under 900px */
@@ -45,6 +45,7 @@ a{color:inherit}
 .slab{background:var(--slab);color:var(--slabink);border-radius:16px;padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:18px}
 .slab .who{font-size:14px;font-weight:700;opacity:.75}
 .slab h1{font-size:clamp(32px,4vw,46px);font-weight:800}
+.slab .old{margin:10px 0 0;font-size:14px;font-weight:700;max-width:44ch}
 .verdict{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
 .verdict .n{font-size:clamp(56px,8vw,88px);font-weight:800;line-height:.9;letter-spacing:-.04em}
 .verdict p{margin:0;font-size:17px;font-weight:700;max-width:22ch}
@@ -92,7 +93,7 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 </head>
 <body>
 <header class="band top"><div class="wrap">
-  <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC 10-K data</small></div>
+  <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC annual reports</small></div>
   <div class="find">
     <label for="q" class="note" style="position:absolute;left:-9999px">Find a company</label>
     <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ql" placeholder="Any company: NVDA, Peloton…">
@@ -106,7 +107,7 @@ th{font-weight:700;color:var(--slate);font-size:13px}
   <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, a company looks like the earnings manipulators in Beneish's 1999 study. Missing ratios count as neutral (1.0); with more than two missing, no score is shown.</p></div>
   <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe.</p></div>
   <div><h3>Piotroski F-score</h3><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
-  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags from 10-K filings on SEC EDGAR, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p id="built"></p></div>
+  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p id="built"></p></div>
 </div></footer>
 
 <script>const DATA=/*DATA*/null</script>
@@ -116,7 +117,10 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const companies = (DATA && DATA.companies) || [];
 const BENEISH = {DSRI:[1.465,1.031,'Receivables vs sales'],GMI:[1.193,1.014,'Gross margin decline'],AQI:[1.254,1.039,'Soft-asset build-up'],SGI:[1.607,1.134,'Sales growth'],DEPI:[1.077,1.001,'Slower depreciation'],SGAI:[1.041,1.054,'Overhead vs sales'],LVGI:[1.111,1.037,'Leverage change'],TATA:[0.031,0.018,'Accruals to assets']};
-const money = v => v == null ? '–' : (Math.abs(v) >= 1e9 ? `$${(v/1e9).toFixed(1)}B` : `$${(v/1e6).toFixed(0)}M`);
+// Each company's own reporting currency (EUR, JPY...), compact: $478.8B, €12.3B. Unknown codes fall back to "XYZ 1.2B".
+let fmt = null;
+const setCurrency = code => { try { fmt = new Intl.NumberFormat('en-US', {style: 'currency', currency: code || 'USD', notation: 'compact', maximumFractionDigits: 1}); } catch { const f = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1}); fmt = {format: v => `${esc(code)} ${f.format(v)}`}; } };
+const money = v => v == null ? '–' : fmt.format(v);
 const pct = v => v == null ? '–' : `${(v*100).toFixed(1)}%`;
 const num = (v, d=2) => v == null ? '–' : v.toFixed(d).replace('-', '−');
 // 52/53-week years ending in early January belong to the prior fiscal year (2021-01-02 is FY20).
@@ -174,15 +178,19 @@ function kpi(label, cur, prev, d, good) {
 }
 
 function show(c) {
+  setCurrency(c.currency);
+  const form = esc(c.form || '10-K');
   observers.splice(0).forEach(o => o.disconnect());
   const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
   const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
-  const headline = reds ? `red flag${reds>1?'s':''} in the ${fy(last.end)} 10-K${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Clean on every screen.' : 'red flags, and nothing stood out either way.';
+  const headline = reds ? `red flag${reds>1?'s':''} in the ${fy(last.end)} ${form}${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Clean on every screen.' : 'red flags, and nothing stood out either way.';
   const b = last.beneish, pio = last.piotroski;
+  // SEC's XBRL data can lag a filer's newest annual report (IFRS filers since April 2026), or the company stopped filing.
+  const stale = (new Date(DATA.built) - new Date(last.end)) / 864e5 > 500;
   $('#main').innerHTML = `
   <section class="band"><div class="wrap hero">
     <div class="slab">
-      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1></div>
+      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1>${stale ? `<p class="old">SEC's data for this company stops at ${fy(last.end)}. A newer annual report may be on EDGAR.</p>` : ''}</div>
       <div class="verdict"><span class="n">${reds}</span><p>${headline}</p></div>
       <div class="kpis">${kpi('Beneish M', last.m, prev.m, 2, -1)}${kpi("Altman Z''", last.z, prev.z, 2, 1)}${kpi('Piotroski F', last.f, prev.f, 0, 1)}${kpi('Cash conversion', last.cash_conv, prev.cash_conv, 2, 1)}</div>
     </div>
@@ -199,7 +207,7 @@ function show(c) {
   <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
     ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => pct(y.gm)], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => num(y.dio, 0)], ['Days payables', y => num(y.dpo, 0)], ['Total assets', y => money(y.ta)]]
       .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s 10-K XBRL data. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
   PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
   document.title = `${c.ticker} · Tickmark`;
 }
@@ -221,7 +229,7 @@ async function pick(t) {
   const mine = ++want;  // first, so any earlier in-flight fetch can't paint over this result
   t = (t || '').toUpperCase();
   const e = t ? entries.find(x => x.t === t) : entries.find(x => x.t === (remote ? remote.featured[0]?.[0] : companies[0]?.ticker)) || entries[0];
-  if (!e) return message(`No 10-K data for ${t}`, 'Tickmark covers US companies that file 10-K reports with XBRL data. Try another name or ticker.');
+  if (!e) return message(`No annual-report data for ${t}`, 'Tickmark covers companies that file 10-K, 20-F or 40-F annual reports with the SEC in XBRL. Try another name or ticker.');
   let c = e.c || cache[e.cik];
   if (!c) {
     skeleton();
@@ -247,7 +255,7 @@ function start() {
   $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.t); });
   const q = $('#q'), ql = $('#ql');
   let hits = [], sel = 0;
-  const paint = () => { ql.innerHTML = hits.map((x, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(x.t)}"><span><span class="dot ${esc(x.lv)}"></span> ${esc(x.n)}</span><b>${esc(x.t)}</b></li>`).join('') || `<li class="empty">No 10-K filer by that name or ticker${remote ? '' : ' in this report'}.</li>`; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
+  const paint = () => { ql.innerHTML = hits.map((x, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(x.t)}"><span><span class="dot ${esc(x.lv)}"></span> ${esc(x.n)}</span><b>${esc(x.t)}</b></li>`).join('') || `<li class="empty">No SEC annual-report filer by that name or ticker${remote ? '' : ' in this report'}.</li>`; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
   const close = () => { ql.hidden = true; q.setAttribute('aria-expanded', 'false'); };
   const choose = t => { pick(t); q.value = ''; close(); q.blur(); };
   const rank = (x, s) => { const t = x.t.toLowerCase(), n = x.n.toLowerCase(); return t === s ? 0 : t.startsWith(s) ? 1 : n.startsWith(s) ? 2 : n.includes(s) ? 3 : 9; };
