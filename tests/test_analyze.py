@@ -33,7 +33,7 @@ class Extract(unittest.TestCase):
             ]}},
             "Assets": {"units": {"USD": [fact(1000, "2018-12-31", "2019-02-01")]}},
         }}}
-        rows = extract(facts)
+        rows, _ = extract(facts)
         self.assertEqual([r["end"] for r in rows], ["2017-12-31", "2018-12-31"])
         self.assertEqual([r["rev"] for r in rows], [90, 101])
         self.assertEqual(rows[1]["ta"], 1000)
@@ -44,7 +44,37 @@ class Extract(unittest.TestCase):
             "SellingAndMarketingExpense": {"units": {"USD": [fact(7, "2018-12-31", "2019-02-01", "2018-01-01")]}},
             "GeneralAndAdministrativeExpense": {"units": {"USD": [fact(3, "2018-12-31", "2019-02-01", "2018-01-01")]}},
         }}}
-        self.assertEqual(extract(facts)[0]["sga"], 10)
+        self.assertEqual(extract(facts)[0][0]["sga"], 10)
+
+
+class Foreign(unittest.TestCase):
+    def test_ifrs_20f_in_euros_ignores_usd_convenience_column(self):
+        rev = lambda unit, vals, form="20-F": {unit: [fact(v, f"{y}-12-31", f"{y + 1}-04-01", f"{y}-01-01", form) for y, v in vals]}
+        facts = {"facts": {"ifrs-full": {
+            "Revenue": {"units": {**rev("EUR", [(2022, 100), (2023, 120), (2024, 150)]),
+                                  **rev("USD", [(2024, 165)])}},  # convenience translation, latest year only
+            "ProfitLoss": {"units": rev("EUR", [(2022, 10), (2023, 12), (2024, 15), (2025, 4)], form="6-K")},
+            "Assets": {"units": {"EUR": [fact(900, "2024-12-31", "2025-04-01", form="20-F")]}},
+        }}}
+        rows, meta = extract(facts)
+        self.assertEqual(meta, {"currency": "EUR", "form": "20-F", "taxonomy": "ifrs-full"})
+        self.assertEqual([r["rev"] for r in rows], [100, 120, 150])
+        self.assertEqual(rows[-1]["ta"], 900)
+        self.assertIsNone(rows[-1]["ni"])  # 6-K interim figures are not annual
+
+    def test_newest_taxonomy_wins_after_a_switch_to_ifrs(self):
+        ann = lambda unit, vals: {"units": {unit: [fact(v, f"{y}-03-31", f"{y}-06-20", f"{y - 1}-04-01", "20-F") for y, v in vals]}}
+        facts = {"facts": {"us-gaap": {"Revenues": ann("JPY", [(2017, 1), (2018, 2), (2019, 3), (2020, 4)])},
+                           "ifrs-full": {"Revenue": ann("JPY", [(2020, 40), (2021, 50)])}}}
+        rows, meta = extract(facts)
+        self.assertEqual((meta["taxonomy"], [r["rev"] for r in rows]), ("ifrs-full", [40, 50]))
+
+    def test_us_gaap_20f_filer_is_read(self):
+        facts = {"facts": {"us-gaap": {"Revenues": {"units": {"CNY": [
+            fact(500, "2023-12-31", "2024-04-20", "2023-01-01", "20-F"),
+            fact(600, "2024-12-31", "2025-04-20", "2024-01-01", "20-F")]}}}}}
+        rows, meta = extract(facts)
+        self.assertEqual(([r["rev"] for r in rows], meta["currency"], meta["form"]), ([500, 600], "CNY", "20-F"))
 
 
 class Scores(unittest.TestCase):
@@ -82,6 +112,11 @@ class Scores(unittest.TestCase):
         a = row(**{**BASE, "end": "2020-12-31"})
         b = row(**{**BASE, "end": "2022-12-31", "rev": 200.0})
         self.assertNotIn("growth", metrics([a, b])[1])
+
+
+    def test_cash_conversion_blank_near_break_even(self):
+        thin = row(**{**BASE, "ni": 0.1})
+        self.assertIsNone(metrics([row(**BASE), thin])[1]["cash_conv"])
 
 
 class Flags(unittest.TestCase):

@@ -17,8 +17,8 @@ from .analyze import analyze
 # Chips on the page; they still load from data/ like any other ticker.
 FEATURED = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "COST", "WMT", "KO", "NKE", "BA",
             "INTC", "DIS", "F", "LULU", "PTON", "CVNA", "SMCI", "PLUG", "BYND", "GME", "MRNA", "JPM"]
-MIN_COMPANIES = 3000  # fewer means SEC's file or our parser broke: fail rather than publish a gutted site
-MAX_SKIP = 0.45  # 2026-12-04 baseline is 31% skipped (new listings, IFRS filers, funds)
+MIN_COMPANIES = 4000  # fewer means SEC's file or our parser broke: fail rather than publish a gutted site
+MAX_SKIP = 0.30  # 2026-12-04 baseline is 14% skipped (new listings, funds, filers with no XBRL financials)
 
 
 def level(c):
@@ -50,7 +50,7 @@ def build(zip_path, tickers_path, out, min_companies=MIN_COMPANIES):
                 c = analyze(tickers[cik][0][0], cik, tickers[cik][0][1], facts)
             except Exception as e:  # thin or odd filers: leave them out of the index
                 skipped += 1
-                if not isinstance(e, ValueError) and odd < 5:  # ValueError = too few 10-K years, expected
+                if not isinstance(e, ValueError) and odd < 5:  # ValueError = too few annual-report years, expected
                     odd += 1
                     print(f"  unexpected error on CIK {cik}: {e!r}", file=sys.stderr)
                 continue
