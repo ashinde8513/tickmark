@@ -119,7 +119,7 @@ const companies = (DATA && DATA.companies) || [];
 const BENEISH = {DSRI:[1.465,1.031,'Receivables vs sales'],GMI:[1.193,1.014,'Gross margin decline'],AQI:[1.254,1.039,'Soft-asset build-up'],SGI:[1.607,1.134,'Sales growth'],DEPI:[1.077,1.001,'Slower depreciation'],SGAI:[1.041,1.054,'Overhead vs sales'],LVGI:[1.111,1.037,'Leverage change'],TATA:[0.031,0.018,'Accruals to assets']};
 // Each company's own reporting currency (EUR, JPY...), compact: $478.8B, €12.3B. Unknown codes fall back to "XYZ 1.2B".
 let fmt = null;
-const setCurrency = code => { try { fmt = new Intl.NumberFormat('en-US', {style: 'currency', currency: code || 'USD', notation: 'compact', maximumFractionDigits: 1}); } catch { const f = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1}); fmt = {format: v => `${code} ${f.format(v)}`}; } };
+const setCurrency = code => { try { fmt = new Intl.NumberFormat('en-US', {style: 'currency', currency: code || 'USD', notation: 'compact', maximumFractionDigits: 1}); } catch { const f = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1}); fmt = {format: v => `${esc(code)} ${f.format(v)}`}; } };
 const money = v => v == null ? '–' : fmt.format(v);
 const pct = v => v == null ? '–' : `${(v*100).toFixed(1)}%`;
 const num = (v, d=2) => v == null ? '–' : v.toFixed(d).replace('-', '−');

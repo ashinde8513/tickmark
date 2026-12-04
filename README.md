@@ -41,7 +41,8 @@ CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMA
 - Beneish indices with missing inputs are set to a neutral 1.0 and labelled. With more than two missing, no M-score is shown.
 - Foreign filers: IFRS tags (`ifrs-full`) are mapped to the same line items. When a company has both taxonomies, the one with the newest fiscal year wins (Toyota and Sony moved from US GAAP to IFRS).
 - Each company is read in one reporting currency, the unit its annual facts use most, so a US-dollar convenience column beside yen never mixes into the ratios. Amounts are shown in that currency.
-- Cash conversion is left blank when net income is under 0.5% of revenue, where the ratio stops meaning anything.
+- Cash conversion is left blank when it would exceed 10x, which happens when net income is near zero and the ratio stops meaning anything.
+- Under IFRS, where fallback tags differ in scope (receivables, debt, payables, PP&E, depreciation, operating profit, net profit, share count), a company's series uses one tag: the first that covers the two newest years. Years without it stay blank rather than mixing two definitions.
 - Banks and insurers (no current assets and no cost of revenue) get a caveat instead of scores.
 
 ## Limits

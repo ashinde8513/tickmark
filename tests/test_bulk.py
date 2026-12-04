@@ -34,7 +34,7 @@ class Bulk(unittest.TestCase):
 
     def test_writes_index_and_company_files(self):
         out = self.dir / "site"
-        build(self.dir / "f.zip", self.dir / "t.json", out, min_companies=1)
+        build(self.dir / "f.zip", self.dir / "t.json", out, min_companies=1, min_ifrs=0)
         index = json.loads((out / "data" / "index.json").read_text())
         self.assertEqual([r[0] for r in index], ["ALPH", "BETA", "ALPH-B"])
         self.assertEqual(index[2][2], 1)  # second ticker points at the same company file
@@ -44,7 +44,11 @@ class Bulk(unittest.TestCase):
 
     def test_refuses_to_publish_a_gutted_site(self):
         with self.assertRaises(SystemExit):
-            build(self.dir / "f.zip", self.dir / "t.json", self.dir / "site", min_companies=5)
+            build(self.dir / "f.zip", self.dir / "t.json", self.dir / "site", min_companies=5, min_ifrs=0)
+
+    def test_refuses_when_ifrs_filers_vanish(self):
+        with self.assertRaises(SystemExit):
+            build(self.dir / "f.zip", self.dir / "t.json", self.dir / "site", min_companies=1, min_ifrs=1)
 
 
 if __name__ == "__main__":

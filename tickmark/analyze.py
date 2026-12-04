@@ -5,7 +5,7 @@ MONEY = "money"  # stands for the company's reporting currency, chosen per compa
 ANNUAL_FORMS = ("10-K", "20-F", "40-F")  # domestic, foreign private issuer, Canadian (amendments included)
 
 # Each line item: (kind, [us-gaap concepts in priority order], unit).
-# Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year.
+# Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year (see extract).
 ITEMS = {
     "rev": ("flow", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
                      "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"], MONEY),
@@ -84,52 +84,60 @@ BENEISH = {  # name: (weight, manipulator mean, non-manipulator mean, plain mean
 M_THRESHOLD = -1.78
 
 
-def _annual(facts, concepts, kind, unit):
-    """end date -> value, from annual filings only, latest filing wins (picks up restatements)."""
-    out = {}
-    for c in concepts:
-        best = {}
-        for f in facts.get(c, {}).get("units", {}).get(unit, []):
-            if not f.get("form", "").startswith(ANNUAL_FORMS):
+# IFRS fallbacks for these differ in scope (trade vs trade-and-other receivables, long-term vs all borrowings,
+# owners' vs total profit, diluted vs basic shares): one concept per company, never a mix across years.
+LOCKED = {"rec", "ltd", "ap", "ppe", "dep", "ebit", "ni", "shares"}
+
+
+def _annual(facts, concept, kind, unit):
+    """end date -> value for one concept, from annual filings only, latest filing wins (picks up restatements)."""
+    best = {}
+    for f in facts.get(concept, {}).get("units", {}).get(unit, []):
+        if not f.get("form", "").startswith(ANNUAL_FORMS):
+            continue
+        if kind == "flow":
+            if "start" not in f:
                 continue
-            if kind == "flow":
-                if "start" not in f:
-                    continue
-                days = (date.fromisoformat(f["end"]) - date.fromisoformat(f["start"])).days
-                if not 350 <= days <= 380:
-                    continue
-            elif "start" in f:
+            days = (date.fromisoformat(f["end"]) - date.fromisoformat(f["start"])).days
+            if not 350 <= days <= 380:
                 continue
-            key = (f["filed"], f["form"])  # same-day tie: "10-K/A" sorts after "10-K", so the amendment wins
-            if f["end"] not in best or key > best[f["end"]][0]:
-                best[f["end"]] = (key, f["val"])
-        for end, (_, val) in best.items():
-            out.setdefault(end, val)
-    return out
+        elif "start" in f:
+            continue
+        key = (f["filed"], f["form"])  # same-day tie: "10-K/A" sorts after "10-K", so the amendment wins
+        if f["end"] not in best or key > best[f["end"]][0]:
+            best[f["end"]] = (key, f["val"])
+    return {end: val for end, (_, val) in best.items()}
 
 
 def _currency(facts, concepts):
-    """The unit most used by annual facts on core lines. Ignores convenience translations (e.g. a USD column
-    beside JPY in a Japanese 20-F), which would otherwise mix currencies across years."""
-    count = {}
+    """The reporting currency: the unit of the newest annual fact on core lines, the most-used unit on ties.
+    A convenience translation (a USD column beside JPY in a Japanese 20-F) shares the newest date but has fewer
+    facts, so it loses; a company that changed its reporting currency gets the new one."""
+    seen = {}  # unit -> (newest end, count)
     for c in concepts:
         for unit, fs in facts.get(c, {}).get("units", {}).items():
-            if "/" not in unit and unit.isalpha() and unit.isupper():
-                count[unit] = count.get(unit, 0) + sum(f.get("form", "").startswith(ANNUAL_FORMS) for f in fs)
-    return max(count, key=count.get) if count else "USD"
+            ends = [f["end"] for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)]
+            if ends and len(unit) == 3 and unit.isascii() and unit.isalpha() and unit.isupper():  # ISO 4217 code
+                newest, n = seen.get(unit, ("", 0))
+                seen[unit] = (max(newest, max(ends)), n + len(ends))
+    return max(seen, key=seen.get) if seen else "USD"
 
 
-def _series(facts, names):
-    cur = _currency(facts, names["rev"] + names["ni"] + names["ta"])
-    series = {k: _annual(facts, names[k], kind, cur if unit == MONEY else unit) for k, (kind, _, unit) in ITEMS.items()}
-    return series, cur
+def _one(maps, keep):
+    """One concept for a whole series: the first in priority order that covers the two newest years (the pair
+    the findings compare), else the newest year, else whichever covers the most years."""
+    for need in (keep[-2:], keep[-1:]):
+        for m in maps:
+            if all(e in m for e in need):
+                return m
+    return max(maps, key=lambda m: sum(e in m for e in keep), default={})
 
 
 def _form(facts, concepts):
-    """The annual form these figures came from (10-K, 20-F or 40-F), for wording and filing links."""
-    forms = [f["form"][:4] for c in concepts for fs in facts.get(c, {}).get("units", {}).values() for f in fs
-             if f.get("form", "").startswith(ANNUAL_FORMS)]
-    return max(set(forms), key=forms.count) if forms else "10-K"
+    """The annual form of the newest figures (10-K, 20-F or 40-F), for wording and filing links."""
+    newest = max(((f["end"], f["filed"], f["form"][:4]) for c in concepts for fs in facts.get(c, {}).get("units", {}).values()
+                  for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)), default=None)
+    return newest[2] if newest else "10-K"
 
 
 def extract(companyfacts, years=6):
@@ -138,25 +146,32 @@ def extract(companyfacts, years=6):
     options = []
     for tax, names in (("us-gaap", {k: v[1] for k, v in ITEMS.items()}), ("ifrs-full", IFRS)):
         if facts.get(tax):
-            series, cur = _series(facts[tax], names)
-            ends = max(series["rev"], series["ni"], key=len)
-            options.append((max(ends, default=""), len(ends), tax == "us-gaap", series, cur, tax, names))
+            cur = _currency(facts[tax], names["rev"] + names["ni"] + names["ta"])
+            maps = {k: [_annual(facts[tax], c, kind, cur if unit == MONEY else unit) for c in names[k]]
+                    for k, (kind, _, unit) in ITEMS.items()}
+            ends = max((set().union(*maps[k]) for k in ("rev", "ni")), key=len)  # revenue on ties
+            options.append((len(ends) >= 2, max(ends, default=""), len(ends), tax == "us-gaap", ends, maps, cur, tax, names))
     if not options:
         return [], {"currency": "USD", "form": "10-K", "taxonomy": None}
-    # The taxonomy with the newest fiscal year wins (Toyota and Sony moved from US GAAP to IFRS), then most years.
-    _, _, _, series, cur, tax, names = max(options, key=lambda o: o[:3])
+    # A taxonomy with two or more years first; then the newest fiscal year wins (Toyota and Sony moved from
+    # US GAAP to IFRS); then the most years.
+    _, _, _, _, ends, maps, cur, tax, names = max(options, key=lambda o: o[:4])
     meta = {"currency": cur, "form": _form(facts[tax], names["rev"] + names["ni"]), "taxonomy": tax}
-    anchor = max(series["rev"], series["ni"], key=len)  # revenue on ties
-    ends = sorted(anchor)
     # Drop fiscal-year ends that are too close together (transition periods and stray comparatives).
     keep = []
-    for e in ends:
+    for e in sorted(ends):
         if not keep or (date.fromisoformat(e) - date.fromisoformat(keep[-1])).days > 300:
             keep.append(e)
         else:
             keep[-1] = e
+    keep = keep[-years:]
+    # Concepts fill gaps year by year in priority order (filers move between synonyms over time). Under IFRS the
+    # LOCKED items take a single concept instead: a blank year beats a false jump between two definitions.
+    # US GAAP keeps the year-by-year fill for now: changing it moves existing results, so measure first.
+    series = {k: _one(ms, keep) if tax == "ifrs-full" and k in LOCKED else {e: v for m in reversed(ms) for e, v in m.items()}
+              for k, ms in maps.items()}
     rows = []
-    for e in keep[-years:]:
+    for e in keep:
         r = {"end": e, **{k: s.get(e) for k, s in series.items()}}
         if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
             r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
@@ -237,8 +252,8 @@ def metrics(rows, financial=False):
         y = {"end": c["end"]}
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
         y["gm"] = div(sub(c["rev"], c["cogs"]), c["rev"])
-        # Near break-even the ratio explodes (BP: 445x), so require net income of at least 0.5% of revenue.
-        y["cash_conv"] = div(c["cfo"], c["ni"]) if (c["ni"] or 0) > 0.005 * abs(c["rev"] or 0) else None
+        cc = div(c["cfo"], c["ni"]) if (c["ni"] or 0) > 0 else None
+        y["cash_conv"] = cc if cc is not None and cc <= 10 else None  # net income near zero: the ratio explodes (BP: 445x)
         y["dso"] = None if div(c["rec"], c["rev"]) is None else 365 * c["rec"] / c["rev"]
         y["dio"] = None if div(c["inv"], c["cogs"]) is None else 365 * c["inv"] / c["cogs"]
         y["dpo"] = None if div(c["ap"], c["cogs"]) is None else 365 * c["ap"] / c["cogs"]
