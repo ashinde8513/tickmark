@@ -11,3 +11,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest -v
+      - name: Page script parses
+        run: |
+          sed -n '/<script>$/,/<\/script>/p' tickmark/template.html | sed '1d;$d' > page.js
+          node --check page.js

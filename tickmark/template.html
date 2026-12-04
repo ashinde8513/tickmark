@@ -38,7 +38,9 @@ a{color:inherit}
 .chips button{flex:none;font:inherit;font-size:14px;font-weight:700;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;display:flex;gap:6px;align-items:center}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
-.dot.red{background:var(--red)}.dot.amber{background:var(--amber)}
+.dot.red{background:var(--red)}.dot.amber{background:var(--amber)}.dot.none{background:var(--slate)}.list .dot{display:inline-block;margin-right:6px}
+.sk{background:var(--panel);border:0}
+@media(prefers-reduced-motion:no-preference){.sk{animation:pulse 1.2s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.45}}}
 .hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:stretch}
 .slab{background:var(--slab);color:var(--slabink);border-radius:16px;padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:18px}
 .slab .who{font-size:14px;font-weight:700;opacity:.75}
@@ -93,7 +95,7 @@ th{font-weight:700;color:var(--slate);font-size:13px}
   <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC 10-K data</small></div>
   <div class="find">
     <label for="q" class="note" style="position:absolute;left:-9999px">Find a company</label>
-    <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ql" placeholder="Try Supermicro, NVDA, Peloton…">
+    <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ql" placeholder="Any company: NVDA, Peloton…">
     <ul class="list" id="ql" role="listbox" hidden></ul>
   </div>
 </div><div class="wrap"><div class="chips" id="chips" role="toolbar" aria-label="Companies in this report"></div></div></header>
@@ -197,40 +199,85 @@ function show(c) {
   <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
     ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => pct(y.gm)], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => num(y.dio, 0)], ['Days payables', y => num(y.dpo, 0)], ['Total assets', y => money(y.ta)]]
       .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s 10-K XBRL data. <a href="${esc(c.source)}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s 10-K XBRL data. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
   PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
-  document.querySelectorAll('#chips button').forEach(bt => bt.setAttribute('aria-pressed', bt.dataset.t === c.ticker));
   document.title = `${c.ticker} · Tickmark`;
 }
 
-function pick(t) {
-  const c = companies.find(x => x.ticker === t) || companies[0];
-  if (c) { show(c); if (location.hash.slice(1) !== c.ticker.toLowerCase()) history.replaceState(null, '', '#' + c.ticker.toLowerCase()); }
+// One list for chips and search: embedded companies (CLI report) or the hosted index (fetched on demand).
+const remote = DATA && DATA.remote;
+let entries = companies.map(c => ({t: c.ticker, n: c.name, lv: worst(c), c}));
+const cache = {};
+let want = 0;
+
+function message(title, body) {
+  $('#main').innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)}</h1><p class="empty">${esc(body)}</p></div></section>`;
+}
+function skeleton() {
+  $('#main').innerHTML = `<section class="band" aria-busy="true"><div class="wrap hero"><div class="slab sk" style="min-height:420px"></div><div class="multi">${'<div class="pane sk" style="min-height:200px"></div>'.repeat(4)}</div></div></section>`;
 }
 
-if (!companies.length) {
-  $('#main').innerHTML = '<section class="band"><div class="wrap"><h1>No companies in this report</h1><p class="empty">Run <code>python3 -m tickmark AAPL MSFT</code> to build one.</p></div></section>';
-} else {
-  $('#chips').innerHTML = companies.map(c => `<button type="button" data-t="${esc(c.ticker)}" aria-pressed="false"><span class="dot ${worst(c)}"></span>${esc(c.ticker)}</button>`).join('');
+async function pick(t) {
+  const mine = ++want;  // first, so any earlier in-flight fetch can't paint over this result
+  t = (t || '').toUpperCase();
+  const e = t ? entries.find(x => x.t === t) : entries.find(x => x.t === (remote ? remote.featured[0]?.[0] : companies[0]?.ticker)) || entries[0];
+  if (!e) return message(`No 10-K data for ${t}`, 'Tickmark covers US companies that file 10-K reports with XBRL data. Try another name or ticker.');
+  let c = e.c || cache[e.cik];
+  if (!c) {
+    skeleton();
+    try {
+      const r = await fetch(remote.data + e.cik + '.json');
+      if (!r.ok) throw new Error(r.status);
+      c = cache[e.cik] = await r.json();
+      if (!Array.isArray(c.years) || c.years.length < 2) throw new Error('bad data');
+    } catch (err) {
+      if (mine === want) message(`Couldn't load ${e.t}`, 'The data file did not load. Check your connection and try again.');
+      return;
+    }
+  }
+  if (mine !== want) return;  // a later click won
+  show({...c, ticker: e.t});  // the share class they picked, e.g. GOOG not GOOGL
+  document.querySelectorAll('#chips button').forEach(bt => bt.setAttribute('aria-pressed', bt.dataset.t === e.t));
+  if (location.hash.slice(1) !== e.t.toLowerCase()) history.replaceState(null, '', '#' + e.t.toLowerCase());
+}
+
+function start() {
+  const chips = remote ? remote.featured.map(([t, lv]) => ({t, lv})) : entries;
+  $('#chips').innerHTML = chips.map(x => `<button type="button" data-t="${esc(x.t)}" aria-pressed="false"><span class="dot ${esc(x.lv)}"></span>${esc(x.t)}</button>`).join('');
   $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.t); });
   const q = $('#q'), ql = $('#ql');
   let hits = [], sel = 0;
-  const paint = () => { ql.innerHTML = hits.map((c, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(c.ticker)}"><span>${esc(c.name)}</span><b>${esc(c.ticker)}</b></li>`).join('') || '<li class="empty">Not in this report. Add it with the command line tool.</li>'; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
+  const paint = () => { ql.innerHTML = hits.map((x, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(x.t)}"><span><span class="dot ${esc(x.lv)}"></span> ${esc(x.n)}</span><b>${esc(x.t)}</b></li>`).join('') || `<li class="empty">No 10-K filer by that name or ticker${remote ? '' : ' in this report'}.</li>`; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
   const close = () => { ql.hidden = true; q.setAttribute('aria-expanded', 'false'); };
   const choose = t => { pick(t); q.value = ''; close(); q.blur(); };
-  q.addEventListener('input', () => { const s = q.value.trim().toLowerCase(); sel = 0; hits = companies.filter(c => !s || c.ticker.toLowerCase().includes(s) || c.name.toLowerCase().includes(s)).slice(0, 12); paint(); });
+  const rank = (x, s) => { const t = x.t.toLowerCase(), n = x.n.toLowerCase(); return t === s ? 0 : t.startsWith(s) ? 1 : n.startsWith(s) ? 2 : n.includes(s) ? 3 : 9; };
+  q.addEventListener('input', () => {
+    const s = q.value.trim().toLowerCase(); sel = 0;
+    if (!s) hits = chips.map(c => entries.find(x => x.t === c.t)).filter(Boolean).slice(0, 12);
+    else { const r = []; for (const x of entries) { const k = rank(x, s); if (k < 9) r.push([k, x]); } hits = r.sort((a, b) => a[0] - b[0]).slice(0, 12).map(h => h[1]); }
+    paint();
+  });
   q.addEventListener('focus', () => q.dispatchEvent(new Event('input')));
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % Math.max(hits.length, 1); paint(); }
-    else if (e.key === 'Enter' && hits[sel]) choose(hits[sel].ticker);
+    else if (e.key === 'Enter') { const s = q.value.trim().toUpperCase(); choose(hits[sel] ? hits[sel].t : s); }
     else if (e.key === 'Escape') close();
   });
   ql.addEventListener('mousedown', e => { const li = e.target.closest('li[data-t]'); if (li) { e.preventDefault(); choose(li.dataset.t); } });
   q.addEventListener('blur', () => setTimeout(close, 100));
-  window.addEventListener('hashchange', () => pick(location.hash.slice(1).toUpperCase()));
-  pick(location.hash.slice(1).toUpperCase());
-  $('#built').textContent = `Built ${DATA.built} from SEC EDGAR. ${companies.length} compan${companies.length === 1 ? 'y' : 'ies'} in this report.`;
+  window.addEventListener('hashchange', () => pick(location.hash.slice(1)));
+  pick(location.hash.slice(1));
+  $('#built').textContent = `Built ${DATA.built} from SEC EDGAR. ${entries.length.toLocaleString()} ${remote ? 'tickers covered' : `compan${entries.length === 1 ? 'y' : 'ies'} in this report`}.`;
 }
+
+if (remote) {
+  skeleton();
+  fetch(remote.data + 'index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(rows => { entries = rows.map(([t, n, cik, lv]) => ({t, n, cik, lv})); start(); })
+    .catch(() => message('Company list did not load', 'Check your connection and reload the page.'));
+} else if (!companies.length) {
+  message('No companies in this report', 'Run python3 -m tickmark AAPL MSFT to build one.');
+} else start();
 }
 </script>
 </body>

@@ -12,7 +12,7 @@ Give it tickers; it returns a one-page working paper with:
 
 Stdlib-only Python 3.10+. No API keys, no accounts.
 
-**Live demo:** [ashinde8513.github.io/tickmark](https://ashinde8513.github.io/tickmark/), 24 companies from Apple to Supermicro.
+**Live:** [ashinde8513.github.io/tickmark](https://ashinde8513.github.io/tickmark/) screens any US company that files 10-Ks with the SEC. It is rebuilt every night from SEC's bulk data.
 
 ## Run it
 
@@ -23,8 +23,15 @@ python3 -m tickmark NVDA --json                     # raw figures and scores
 python3 -m unittest                                 # tests
 ```
 
-Rebuild the demo with `python3 -m tickmark AAPL SMCI ... --out docs/index.html`.
-Responses are cached for a day in `~/.cache/tickmark` (override with `TICKMARK_CACHE`).
+Build the whole hosted site locally the same way the nightly job does:
+
+```bash
+curl -H "User-Agent: $TICKMARK_UA" -o companyfacts.zip https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip
+curl -H "User-Agent: $TICKMARK_UA" -o tickers.json https://www.sec.gov/files/company_tickers.json
+python3 -m tickmark.bulk companyfacts.zip tickers.json site
+```
+
+CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMARK_CACHE`).
 
 ## How the numbers are built
 
@@ -45,6 +52,7 @@ XBRL tags vary by filer; check the filing before relying on any single figure.
 - `tickmark/analyze.py`: extraction, the four models, and findings.
 - `tickmark/template.html`: the report page. The CLI fills in the data.
 - `tests/`: unit tests for extraction, each model, findings and HTML escaping.
-- `docs/index.html`: the published demo (GitHub Pages).
+- `tickmark/bulk.py`: scores every filer in SEC's nightly `companyfacts.zip` into a static site (one JSON file per company plus a ticker index).
+- `.github/workflows/publish.yml`: runs `bulk.py` at 07:00 UTC daily and deploys to GitHub Pages. Needs the repo variable `TICKMARK_UA`.
 
 A [Resonance Ventures](https://resonance-ventures.com) project. MIT licensed.

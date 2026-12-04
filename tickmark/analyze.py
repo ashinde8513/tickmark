@@ -203,7 +203,9 @@ def flags(years, financial):
             top = sorted(((BENEISH[k][0] * (v - (0 if k == "TATA" else 1)), k) for k, v in b["idx"].items()), reverse=True)[0][1]
             out.append(("red", f"Beneish M-score {c['m']:.2f} is above {M_THRESHOLD}",
                         f"That profile resembles the earnings manipulators in Beneish's sample. "
-                        f"The biggest push comes from {top}: {BENEISH[top][3].lower()}."))
+                        f"The biggest push comes from {top}: {BENEISH[top][3].lower()}."
+                        + (" Fast-growing companies often trip the model on growth alone, so check the other indices."
+                           if top == "SGI" else "")))
         elif c["m"] < -2.22:
             out.append(("green", f"Beneish M-score {c['m']:.2f} is well clear of the line",
                         "Below -2.22, Beneish's model rarely flags a company."))
