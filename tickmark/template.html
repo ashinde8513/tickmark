@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickmark earnings screen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a forensic accountant's screen, held to a financial paper's graphics desk
+   IDEA an auditor's working paper: every finding gets a tickmark in the margin
+   PICTURE four small multiples (Beneish M, Altman Z'', Piotroski F, cash conversion) across six 10-K years, warning zones shaded
+   COLOUR white, ink #101418, one yellow slab #ffd84a behind the verdict, audit-pencil red, slate
+   TYPE Manrope 800 + Manrope
+   LAYOUT search bar; verdict slab left + charts right; findings beside Beneish; Piotroski; statements; method. Stacks under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef0f3);--slate:light-dark(#56606c,#a3acb8);--rule:light-dark(#e3e6ea,#2a3038);--panel:light-dark(#f6f7f9,#171c22);--slab:light-dark(#ffd84a,#e8c548);--slabink:#101418;--red:light-dark(#c9302c,#f07067);--amber:light-dark(#a66a00,#e2a83a);--green:light-dark(#1d7a46,#5cc28a);--redwash:light-dark(#fbe7e6,#3a1f1f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:22px;font-weight:800;margin-bottom:12px}
+a{color:inherit}
+.top{border-bottom:1px solid var(--rule);padding-block:14px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+.mark{font-weight:800;font-size:20px;letter-spacing:-.02em;display:flex;gap:8px;align-items:center}
+.mark small{font-weight:500;font-size:14px;color:var(--slate);letter-spacing:0}
+.find{position:relative;flex:1 1 260px;max-width:420px;margin-left:auto}
+.find input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px}
+.find input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.list{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:4px;margin:0;list-style:none;max-height:320px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.list li{padding:10px 12px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+.list li[aria-selected=true],.list li:hover{background:var(--panel)}
+.list b{white-space:nowrap}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:thin}
+.chips button{flex:none;font:inherit;font-size:14px;font-weight:700;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;display:flex;gap:6px;align-items:center}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+.dot.red{background:var(--red)}.dot.amber{background:var(--amber)}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:stretch}
+.slab{background:var(--slab);color:var(--slabink);border-radius:16px;padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:18px}
+.slab .who{font-size:14px;font-weight:700;opacity:.75}
+.slab h1{font-size:clamp(32px,4vw,46px);font-weight:800}
+.verdict{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.verdict .n{font-size:clamp(56px,8vw,88px);font-weight:800;line-height:.9;letter-spacing:-.04em}
+.verdict p{margin:0;font-size:17px;font-weight:700;max-width:22ch}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:auto}
+.kpi{background:rgba(255,255,255,.55);border-radius:10px;padding:10px 12px}
+.kpi span{display:block;font-size:13px;font-weight:500}
+.kpi b{font-size:26px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi i{display:block;font-style:normal;font-size:13px;white-space:nowrap}
+.multi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pane{border:1px solid var(--rule);border-radius:14px;padding:12px 14px 6px;display:flex;flex-direction:column}
+.pane h3{font-size:15px;font-weight:800}
+.pane p{margin:2px 0 0;font-size:13px;color:var(--slate)}
+.fig{position:relative;min-height:150px;flex:1}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px Manrope,system-ui,sans-serif;fill:var(--slate);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+.flags{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.flags li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start}
+.flags h3{font-size:17px;font-weight:800;line-height:1.25}
+.flags p{margin:4px 0 0;color:var(--slate);max-width:62ch}
+.tm{width:32px;height:32px}
+.empty{color:var(--slate)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:700;color:var(--slate);font-size:13px}
+.scroll{overflow-x:auto}
+.meter{position:relative;height:10px;background:var(--panel);border-radius:5px;min-width:110px}
+.meter i{position:absolute;top:-3px;width:3px;height:16px;border-radius:2px}
+.meter .non{background:var(--green)}.meter .man{background:var(--red)}.meter .you{background:var(--ink);width:12px;height:12px;top:-1px;border-radius:50%;margin-left:-6px}
+.legend{font-size:13px;color:var(--slate);display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:10px}
+.check{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;font-weight:500}
+.check .tm{width:22px;height:22px;flex:none}
+.method{color:var(--slate);font-size:14px;border-top:1px solid var(--rule)}
+.method .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:20px 32px}
+.method h3{font-size:15px;color:var(--ink);margin-bottom:6px}
+.method p{margin:0 0 6px}
+.note{font-size:13px;color:var(--slate);margin:8px 0 0}
+@media(max-width:900px){.hero,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.multi{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.pane{padding:10px 10px 4px}.find{max-width:none;margin-left:0}table{font-size:13px}th,td{padding:6px 6px}}
+@media(prefers-reduced-motion:no-preference){.flags li{animation:in .35s ease both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC 10-K data</small></div>
+  <div class="find">
+    <label for="q" class="note" style="position:absolute;left:-9999px">Find a company</label>
+    <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ql" placeholder="Try Supermicro, NVDA, Peloton…">
+    <ul class="list" id="ql" role="listbox" hidden></ul>
+  </div>
+</div><div class="wrap"><div class="chips" id="chips" role="toolbar" aria-label="Companies in this report"></div></div></header>
+
+<main id="main"></main>
+
+<footer class="band method"><div class="wrap">
+  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, a company looks like the earnings manipulators in Beneish's 1999 study. Missing ratios count as neutral (1.0); with more than two missing, no score is shown.</p></div>
+  <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe.</p></div>
+  <div><h3>Piotroski F-score</h3><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
+  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags from 10-K filings on SEC EDGAR, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p id="built"></p></div>
+</div></footer>
+
+<script>const DATA=/*DATA*/null</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const companies = (DATA && DATA.companies) || [];
+const BENEISH = {DSRI:[1.465,1.031,'Receivables vs sales'],GMI:[1.193,1.014,'Gross margin decline'],AQI:[1.254,1.039,'Soft-asset build-up'],SGI:[1.607,1.134,'Sales growth'],DEPI:[1.077,1.001,'Slower depreciation'],SGAI:[1.041,1.054,'Overhead vs sales'],LVGI:[1.111,1.037,'Leverage change'],TATA:[0.031,0.018,'Accruals to assets']};
+const money = v => v == null ? '–' : (Math.abs(v) >= 1e9 ? `$${(v/1e9).toFixed(1)}B` : `$${(v/1e6).toFixed(0)}M`);
+const pct = v => v == null ? '–' : `${(v*100).toFixed(1)}%`;
+const num = (v, d=2) => v == null ? '–' : v.toFixed(d).replace('-', '−');
+// 52/53-week years ending in early January belong to the prior fiscal year (2021-01-02 is FY20).
+const fy = e => { let y = +e.slice(0,4); if (e.slice(5,7) === '01' && +e.slice(8,10) <= 15) y--; return `FY${String(y).slice(2)}`; };
+const TICK = {
+  red: '<svg class="tm" viewBox="0 0 32 32" aria-label="Red flag"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--red)" stroke-width="2.5"/><path d="M11 11l10 10M21 11L11 21" stroke="var(--red)" stroke-width="3" stroke-linecap="round"/></svg>',
+  amber: '<svg class="tm" viewBox="0 0 32 32" aria-label="Look closer"><path d="M16 4l13 23H3z" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 12v7" stroke="var(--amber)" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="var(--amber)"/></svg>',
+  green: '<svg class="tm" viewBox="0 0 32 32" aria-label="Clean"><path d="M7 17l6 6L25 9" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const worst = c => c.flags.some(f => f.level === 'red') ? 'red' : c.flags.some(f => f.level === 'amber') ? 'amber' : 'green';
+
+// Panels: value accessor, bad zone, reference lines.
+const PANES = [
+  {k:'m', t:'Beneish M-score', d:'Above −1.78 looks like manipulators', lines:[-1.78], bad:v => v > -1.78, zone:[-1.78, Infinity]},
+  {k:'z', t:"Altman Z''", d:'Below 1.1 is distress, above 2.6 safe', lines:[1.1,2.6], bad:v => v < 1.1, zone:[-Infinity, 1.1]},
+  {k:'f', t:'Piotroski F-score', d:'0 to 9; 3 or less is weak', lines:[3,7], bad:v => v <= 3, zone:[-Infinity, 3.5], fix:[0,9], int:true},
+  {k:'cash_conv', t:'Cash conversion', d:'Operating cash ÷ net income; below 0.8 is weak', lines:[0.8], bad:v => v < 0.8, zone:[-Infinity, 0.8]},
+];
+
+const observers = [];
+function chart(svg, years, p) {
+  const pts = years.map((y, i) => ({i, v: y[p.k], end: y.end}));
+  const vals = pts.filter(q => q.v != null).map(q => q.v);
+  const draw = () => {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    if (!vals.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">Not enough data</text>`; return; }
+    let [lo, hi] = p.fix || [Math.min(...vals, ...p.lines), Math.max(...vals, ...p.lines)];
+    const pad = (hi - lo) * 0.12 || 1; if (!p.fix) { lo -= pad; hi += pad; }
+    const L = 8, R = 44, T = 10, B = 22;
+    const x = i => L + (W - L - R) * (years.length > 1 ? i / (years.length - 1) : .5);
+    const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    const z0 = y(Math.min(hi, Math.max(lo, p.zone[1]))), z1 = y(Math.max(lo, Math.min(hi, p.zone[0])));
+    let s = `<rect x="${L}" y="${z0}" width="${W-L-R}" height="${Math.max(0, z1-z0)}" fill="var(--redwash)"/>`;
+    s += p.lines.map(v => `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--slate)" stroke-dasharray="3 4" stroke-width="1"/><text x="${W-R+6}" y="${y(v)+4}">${num(v, p.int?0:2)}</text>`).join('');
+    const step = W < 260 ? 2 : 1;
+    s += pts.map(q => (years.length - 1 - q.i) % step ? '' : `<text x="${x(q.i)}" y="${H-4}" text-anchor="middle">${fy(q.end)}</text>`).join('');
+    const segs = []; let cur = [];
+    pts.forEach(q => { if (q.v == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(q); });
+    if (cur.length) segs.push(cur);
+    s += segs.map(g => `<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${g.map(q => `${x(q.i)},${y(q.v)}`).join(' ')}"/>`).join('');
+    s += pts.filter(q => q.v != null).map(q => `<circle cx="${x(q.i)}" cy="${y(q.v)}" r="${q.i === years.length-1 ? 5.5 : 3.5}" fill="${p.bad(q.v) ? 'var(--red)' : 'var(--ink)'}" stroke="var(--bg)" stroke-width="1.5"><title>${fy(q.end)}: ${num(q.v, p.int?0:2)}</title></circle>`).join('');
+    svg.innerHTML = s;
+  };
+  const ro = new ResizeObserver(draw); ro.observe(svg); observers.push(ro);
+}
+
+function kpi(label, cur, prev, d, good) {
+  let delta = '';
+  if (cur != null && prev != null) {
+    const ch = cur - prev, better = good > 0 ? ch > 0 : ch < 0;
+    delta = `<i style="color:${Math.abs(ch) < 1e-9 ? 'inherit' : better ? '#14562f' : '#8f1d1a'}">${ch > 0 ? '▲' : ch < 0 ? '▼' : '■'} ${num(Math.abs(ch), d)} vs prior</i>`;
+  }
+  return `<div class="kpi"><span>${label}</span><b>${num(cur, d)}</b>${delta}</div>`;
+}
+
+function show(c) {
+  observers.splice(0).forEach(o => o.disconnect());
+  const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
+  const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
+  const headline = reds ? `red flag${reds>1?'s':''} in the ${fy(last.end)} 10-K${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Clean on every screen.' : 'red flags, and nothing stood out either way.';
+  const b = last.beneish, pio = last.piotroski;
+  $('#main').innerHTML = `
+  <section class="band"><div class="wrap hero">
+    <div class="slab">
+      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1></div>
+      <div class="verdict"><span class="n">${reds}</span><p>${headline}</p></div>
+      <div class="kpis">${kpi('Beneish M', last.m, prev.m, 2, -1)}${kpi("Altman Z''", last.z, prev.z, 2, 1)}${kpi('Piotroski F', last.f, prev.f, 0, 1)}${kpi('Cash conversion', last.cash_conv, prev.cash_conv, 2, 1)}</div>
+    </div>
+    <div class="multi">${PANES.map((p, i) => `<div class="pane"><h3>${p.t}</h3><p>${p.d}</p><div class="fig"><svg id="pane${i}" role="img" aria-label="${p.t} by fiscal year"></svg></div></div>`).join('')}</div>
+  </div></section>
+  <section class="band" style="padding-top:0"><div class="wrap two">
+    <div><h2>What the working paper says</h2>${c.flags.length ? `<ul class="flags">${c.flags.map(f => `<li>${TICK[f.level]}<div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p></div></li>`).join('')}</ul>` : '<p class="empty">No screen fired in either direction: every score sits in its middle band. Read the charts and the numbers below for the trend.</p>'}</div>
+    <div><h2>Beneish breakdown, ${fy(last.end)}</h2>${b ? `<div class="scroll"><table><thead><tr><th>Index</th><th>Value</th><th>Versus the study's companies</th></tr></thead><tbody>${Object.entries(BENEISH).map(([k, [man, non, label]]) => {
+        const v = b.idx[k], lo = Math.min(v, non, man) - .1, hi = Math.max(v, non, man) + .1, at = t => ((t - lo) / (hi - lo) * 100).toFixed(1);
+        return `<tr><td><b>${k}</b><br><span class="note">${label}${b.imputed.includes(k) ? ' · not reported, set to 1' : ''}</span></td><td>${num(v, 3)}</td><td><div class="meter"><i class="non" style="left:${at(non)}%"></i><i class="man" style="left:${at(man)}%"></i><i class="you" style="left:${at(v)}%"></i></div></td></tr>`;
+      }).join('')}</tbody></table></div><div class="legend"><span><i style="background:var(--ink);border-radius:50%"></i>${esc(c.ticker)}</span><span><i style="background:var(--red)"></i>Manipulator average</span><span><i style="background:var(--green)"></i>Non-manipulator average</span></div>` : `<p class="empty">${c.financial ? 'Not computed for banks and insurers.' : 'Too few line items reported to compute the model.'}</p>`}</div>
+  </div></section>
+  ${pio ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>Piotroski checks: ${pio.f} of ${pio.of} passed</h2><div class="checks">${pio.checks.map(k => `<div class="check">${k.ok == null ? '<span class="tm" style="width:22px;text-align:center;color:var(--slate)">–</span>' : k.ok ? TICK.green : TICK.red}<span>${k.name}${k.ok == null ? ' <span class="note">(no data)</span>' : ''}</span></div>`).join('')}</div></div></section>` : ''}
+  <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
+    ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => pct(y.gm)], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => num(y.dio, 0)], ['Days payables', y => num(y.dpo, 0)], ['Total assets', y => money(y.ta)]]
+      .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s 10-K XBRL data. <a href="${esc(c.source)}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
+  PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
+  document.querySelectorAll('#chips button').forEach(bt => bt.setAttribute('aria-pressed', bt.dataset.t === c.ticker));
+  document.title = `${c.ticker} · Tickmark`;
+}
+
+function pick(t) {
+  const c = companies.find(x => x.ticker === t) || companies[0];
+  if (c) { show(c); if (location.hash.slice(1) !== c.ticker.toLowerCase()) history.replaceState(null, '', '#' + c.ticker.toLowerCase()); }
+}
+
+if (!companies.length) {
+  $('#main').innerHTML = '<section class="band"><div class="wrap"><h1>No companies in this report</h1><p class="empty">Run <code>python3 -m tickmark AAPL MSFT</code> to build one.</p></div></section>';
+} else {
+  $('#chips').innerHTML = companies.map(c => `<button type="button" data-t="${esc(c.ticker)}" aria-pressed="false"><span class="dot ${worst(c)}"></span>${esc(c.ticker)}</button>`).join('');
+  $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.t); });
+  const q = $('#q'), ql = $('#ql');
+  let hits = [], sel = 0;
+  const paint = () => { ql.innerHTML = hits.map((c, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(c.ticker)}"><span>${esc(c.name)}</span><b>${esc(c.ticker)}</b></li>`).join('') || '<li class="empty">Not in this report. Add it with the command line tool.</li>'; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
+  const close = () => { ql.hidden = true; q.setAttribute('aria-expanded', 'false'); };
+  const choose = t => { pick(t); q.value = ''; close(); q.blur(); };
+  q.addEventListener('input', () => { const s = q.value.trim().toLowerCase(); sel = 0; hits = companies.filter(c => !s || c.ticker.toLowerCase().includes(s) || c.name.toLowerCase().includes(s)).slice(0, 12); paint(); });
+  q.addEventListener('focus', () => q.dispatchEvent(new Event('input')));
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % Math.max(hits.length, 1); paint(); }
+    else if (e.key === 'Enter' && hits[sel]) choose(hits[sel].ticker);
+    else if (e.key === 'Escape') close();
+  });
+  ql.addEventListener('mousedown', e => { const li = e.target.closest('li[data-t]'); if (li) { e.preventDefault(); choose(li.dataset.t); } });
+  q.addEventListener('blur', () => setTimeout(close, 100));
+  window.addEventListener('hashchange', () => pick(location.hash.slice(1).toUpperCase()));
+  pick(location.hash.slice(1).toUpperCase());
+  $('#built').textContent = `Built ${DATA.built} from SEC EDGAR. ${companies.length} compan${companies.length === 1 ? 'y' : 'ies'} in this report.`;
+}
+}
+</script>
+</body>
+</html>
