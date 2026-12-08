@@ -4,7 +4,7 @@ Last updated: 2026-12-04
 
 ## Current status
 - Stdlib Python CLI + HTML report: Beneish M, Altman Z'', Piotroski F, cash conversion and accruals from SEC annual-report XBRL company facts (10-K, 20-F, 40-F; US GAAP and IFRS).
-- 26 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
+- 46 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
 - Hosted any-ticker site: `.github/workflows/publish.yml` runs nightly at 07:00 UTC, downloads SEC `companyfacts.zip`, runs `python -m tickmark.bulk`, deploys to GitHub Pages (build type: workflow): https://ashinde8513.github.io/tickmark/
 - First full build (2026-12-04): 4,790 companies / 5,807 tickers scored in 58 s, 220 MB RSS, 30 MB site. Skipped 2,175: under two 10-K years, IFRS foreign filers, funds. Refuses to publish under 3,000 companies.
 - SEC User-Agent comes from repo variable `TICKMARK_UA` (studio address, approved by Arya 2026-12-04).

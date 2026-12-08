@@ -8,7 +8,8 @@ ANNUAL_FORMS = ("10-K", "20-F", "40-F")  # domestic, foreign private issuer, Can
 # Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year (see extract).
 ITEMS = {
     "rev": ("flow", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
-                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"], MONEY),
+                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet",
+                     "RevenuesNetOfInterestExpense", "RegulatedAndUnregulatedOperatingRevenue"], MONEY),
     "cogs": ("flow", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"], MONEY),
     "sga": ("flow", ["SellingGeneralAndAdministrativeExpense"], MONEY),
     "s_m": ("flow", ["SellingAndMarketingExpense"], MONEY),
@@ -37,6 +38,7 @@ ITEMS = {
     "eq_all": ("instant", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], MONEY),
     "le": ("instant", ["LiabilitiesAndStockholdersEquity"], MONEY),
     "re": ("instant", ["RetainedEarningsAccumulatedDeficit"], MONEY),
+    "excise": ("flow", ["ExciseAndSalesTaxes"], MONEY),  # only to recognise revenue gross of excise (see _revenue)
 }
 
 # The same line items in the IFRS taxonomy (ifrs-full), used by most foreign filers on 20-F and 40-F.
@@ -68,10 +70,11 @@ IFRS = {
     "eq_all": ["Equity", "EquityAttributableToOwnersOfParent"],
     "le": ["EquityAndLiabilities"],
     "re": ["RetainedEarnings"],
+    "excise": [],
 }
 
-# Beneish (1999) sample means: manipulators vs non-manipulators.
-BENEISH = {  # name: (weight, manipulator mean, non-manipulator mean, plain meaning)
+# Beneish (1999) sample means: the study's flagged sample vs its comparison sample.
+BENEISH = {  # name: (weight, flagged-sample mean, comparison-sample mean, plain meaning)
     "DSRI": (0.920, 1.465, 1.031, "Receivables growing faster than sales"),
     "GMI": (0.528, 1.193, 1.014, "Gross margin shrinking"),
     "AQI": (0.404, 1.254, 1.039, "More assets that are neither current nor PP&E"),
@@ -82,11 +85,24 @@ BENEISH = {  # name: (weight, manipulator mean, non-manipulator mean, plain mean
     "TATA": (4.679, 0.031, 0.018, "Earnings made of accruals, not cash"),
 }
 M_THRESHOLD = -1.78
+# This site's rule, not the study's: an index outside these bounds comes from a near-zero figure in one year, and one
+# such index can carry the whole score (Kelso's AQI of 78,086), so no M-score is given.
+INDEX_RANGE, TATA_RANGE = (0.1, 10), (-1, 1)
+# The lines each comparison with the year before uses. A line whose two years come from tags that disagree is left out.
+NEEDS = {"DSRI": ("rec", "rev"), "GMI": ("rev", "cogs"), "AQI": ("ca", "ppe", "ta"), "SGI": ("rev",), "DEPI": ("dep", "ppe"),
+         "SGAI": ("sga", "rev"), "LVGI": ("cl", "ltd", "ta"), "TATA": (),
+         "Return on assets improved": ("ni", "ta"), "Long-term leverage fell": ("ltd", "ta"),
+         "Current ratio improved": ("ca", "cl"), "No share dilution": ("shares",), "Gross margin improved": ("rev", "cogs"),
+         "Asset turnover improved": ("rev", "ta")}
+PLAIN = {"rev": "revenue", "cogs": "cost of revenue", "rec": "receivables", "ca": "current assets", "ppe": "property and equipment",
+         "ta": "total assets", "dep": "depreciation", "sga": "overhead (SG&A)", "cl": "current liabilities", "ltd": "long-term debt",
+         "ni": "net income", "shares": "share count", "inv": "inventory"}
 
 
 # IFRS fallbacks for these differ in scope (trade vs trade-and-other receivables, long-term vs all borrowings,
 # owners' vs total profit, diluted vs basic shares): one concept per company, never a mix across years.
 LOCKED = {"rec", "ltd", "ap", "ppe", "dep", "ebit", "ni", "shares"}
+GROSS = "RevenueFromContractWithCustomerIncludingAssessedTax"  # revenue gross of sales and excise taxes
 
 
 def _annual(facts, concept, kind, unit):
@@ -133,6 +149,30 @@ def _one(maps, keep):
     return max(maps, key=lambda m: sum(e in m for e in keep), default={})
 
 
+def _revenue(end, maps, concepts, excise):
+    """Index of the concept that gives one year's revenue. The income-statement total is the largest listed concept: a
+    filer can tag a smaller line with a higher-priority one (JinkoSolar's 2022-24 "Revenues" is CNY 0.3B beside a CNY 83B
+    total; ADM's contract revenue is $25B of $80B). Revenue gross of excise taxes gives way to the net figure when the
+    filing tags the excise and gross minus excise equals another listed concept (Philip Morris, Brown-Forman). None when
+    two concepts differ by exactly 1,000 or 1,000,000 times: a units slip, and nothing says which side is right
+    (FinVolution's slip is the small figure, SS Innovations' the large one)."""
+    got = {i: m[end] for i, m in enumerate(maps) if end in m}
+    if any(w and abs(v / w / k - 1) < .005 for v in got.values() for w in got.values() for k in (1e3, 1e6)):
+        return None
+    g, tax = (concepts.index(GROSS) if GROSS in concepts else None), excise.get(end)
+    if g in got and tax and any(abs(got[g] - tax - v) <= .01 * abs(v) for i, v in got.items() if i != g):
+        del got[g]
+    return max(got, key=got.get)
+
+
+def _agree(ms, i, j, a, b):
+    """Years a and b, read from concepts i and j, may be compared when it is the same concept, or when one concept also
+    reports the other year within 25% of the figure used there: a synonym, not a different scope. The evidence must
+    come from the pair's own years; agreement on an older year does not cover a concept whose meaning drifted."""
+    near = lambda x, y: x and abs(y / x - 1) <= .25
+    return i == j or a in ms[j] and near(ms[i][a], ms[j][a]) or b in ms[i] and near(ms[j][b], ms[i][b])
+
+
 def _form(facts, concepts):
     """The annual form of the newest figures (10-K, 20-F or 40-F), for wording and filing links."""
     newest = max(((f["end"], f["filed"], f["form"][:4]) for c in concepts for fs in facts.get(c, {}).get("units", {}).values()
@@ -167,16 +207,35 @@ def extract(companyfacts, years=6):
     keep = keep[-years:]
     # Concepts fill gaps year by year in priority order (filers move between synonyms over time). Under IFRS the
     # LOCKED items take a single concept instead: a blank year beats a false jump between two definitions.
-    # US GAAP keeps the year-by-year fill for now: changing it moves existing results, so measure first.
-    series = {k: _one(ms, keep) if tax == "ifrs-full" and k in LOCKED else {e: v for m in reversed(ms) for e, v in m.items()}
-              for k, ms in maps.items()}
+    # pick[k][end] is the concept a year came from, so two years from disagreeing concepts are never compared.
+    series, pick = {}, {}
+    for k, ms in maps.items():
+        if tax == "ifrs-full" and k in LOCKED:
+            series[k] = _one(ms, keep)
+            pick[k] = dict.fromkeys(series[k], -1)  # one concept for every year
+            continue
+        if k == "rev":
+            excise = maps["excise"][0] if maps["excise"] else {}
+            pick[k] = {e: _revenue(e, ms, names[k], excise) for e in set().union(*ms)}
+            slips = {e for e, i in pick[k].items() if i is None}
+            pick[k] = {e: i for e, i in pick[k].items() if i is not None}
+        else:
+            pick[k] = {e: i for i in reversed(range(len(ms))) for e in ms[i]}
+        series[k] = {e: ms[i][e] for e, i in pick[k].items()}
+    # SG&A from selling plus G&A when only those are tagged: a concept of its own for the comparison rule.
+    parts = {e: v + series["g_a"][e] for e, v in series["s_m"].items() if e in series["g_a"]}
+    maps["sga"] = maps["sga"] + [parts]
+    for e, v in parts.items():
+        if e not in series["sga"]:
+            series["sga"][e], pick["sga"][e] = v, len(maps["sga"]) - 1
     rows = []
     for e in keep:
-        r = {"end": e, **{k: s.get(e) for k, s in series.items()}}
+        r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips}
         if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
             r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
-        if r["sga"] is None and r["s_m"] is not None and r["g_a"] is not None:
-            r["sga"] = r["s_m"] + r["g_a"]
+        if rows:
+            a = rows[-1]["end"]
+            r["mixed"] = [k for k in PLAIN if a in pick[k] and e in pick[k] and not _agree(maps[k], pick[k][a], pick[k][e], a, e)]
         rows.append(r)
     return rows, meta
 
@@ -189,7 +248,7 @@ def sub(a, b):
     return None if a is None or b is None else a - b
 
 
-def beneish(c, p):
+def beneish(c, p, mixed=()):
     pos = lambda v: v if v is not None and v > 0 else None  # a ratio of negative margins means nothing
     gm = lambda r: pos(div(sub(r["rev"], r["cogs"]), r["rev"]))
     aq = lambda r: None if None in (r["ca"], r["ppe"]) or not r["ta"] else pos(1 - (r["ca"] + r["ppe"]) / r["ta"])
@@ -205,12 +264,16 @@ def beneish(c, p):
         "LVGI": div(lev(c), lev(p)),
         "TATA": div(sub(c["ni_cont"], c["cfo"]), c["ta"]),
     }
+    across = [k for k in raw if set(NEEDS[k]) & set(mixed)]  # the two years' tags disagree: no comparison
+    raw.update(dict.fromkeys(across))
     imputed = [k for k, v in raw.items() if v is None]
     if raw["SGI"] is None or raw["TATA"] is None or len(imputed) > 2:
         return None  # too little data for the model to mean anything
     idx = {k: (v if v is not None else 1.0) for k, v in raw.items()}  # standard practice: missing index = neutral 1
-    m = -4.84 + sum(BENEISH[k][0] * v for k, v in idx.items())
-    return {"m": m, "idx": idx, "imputed": imputed}
+    outside = [(k, v) for k, v in raw.items() if v is not None
+               and not (TATA_RANGE if k == "TATA" else INDEX_RANGE)[0] <= v <= (TATA_RANGE if k == "TATA" else INDEX_RANGE)[1]]
+    m = None if outside else -4.84 + sum(BENEISH[k][0] * v for k, v in idx.items())
+    return {"m": m, "idx": idx, "imputed": imputed, "mixed": across, "outside": outside}
 
 
 def altman(c):
@@ -221,7 +284,7 @@ def altman(c):
     return 6.56 * x[0] + 3.26 * x[1] + 6.72 * x[2] + 1.05 * x[3]
 
 
-def piotroski(c, p):
+def piotroski(c, p, mixed=()):
     roa = lambda r: div(r["ni"], r["ta"])
     lev = lambda r: div(r["ltd"] or 0, r["ta"])
     cr = lambda r: div(r["ca"], r["cl"])
@@ -239,19 +302,50 @@ def piotroski(c, p):
         ("Gross margin improved", gt(gm(c), gm(p))),
         ("Asset turnover improved", gt(at(c), at(p))),
     ]
+    across = {n for n, _ in checks if set(NEEDS.get(n, ())) & set(mixed)}
+    checks = [(n, None if n in across else ok) for n, ok in checks]
     scored = [ok for _, ok in checks if ok is not None]
-    return {"f": sum(scored), "of": len(scored), "checks": [{"name": n, "ok": ok} for n, ok in checks]}
+    return {"f": sum(scored), "of": len(scored),
+            "checks": [{"name": n, "ok": ok, **({"mixed": True} if n in across else {})} for n, ok in checks]}
+
+
+def series_break(c, p, mixed=()):
+    """Why two adjacent years' revenue can't be compared, or None."""
+    if c.get("slip") or p.get("slip"):
+        return ("two revenue tags for this year or the one before differ by exactly 1,000 or 1,000,000 times, a units "
+                "error in the filing, so revenue is not known")
+    if not c["rev"] or not p["rev"] or c["rev"] < 0 or p["rev"] < 0:
+        return "revenue is missing, zero or negative in this year or the one before"
+    if not 0.1 <= c["rev"] / p["rev"] <= 10:
+        return ("revenue changed more than ten times from the year before, which usually means a first year of sales, "
+                "a merger, or a change in how the figures are tagged")
+    if "rev" in mixed:
+        return ("revenue in the two years comes from different XBRL tags, and neither tag gives the other year's "
+                "figure within 25%")
+    return None
+
+
+def _no_margin(r):
+    """Gross margin outside -100% to 100%: cost of revenue negative or over twice revenue, so it is not a real margin
+    and nothing built on cost of revenue (days inventory, days payables, the margin comparisons) means anything."""
+    gm = div(sub(r["rev"], r["cogs"]), r["rev"])
+    return gm is not None and not -1 <= gm <= 1
+
+
+def _listing(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def metrics(rows, financial=False):
+    rows = [dict(r, cogs=None, nm=True) if _no_margin(r) else r for r in rows]
     out = []
     for i, c in enumerate(rows):
         p = rows[i - 1] if i else None
-        if p and (date.fromisoformat(c["end"]) - date.fromisoformat(p["end"])).days > 400:
-            p = None  # a missing year: never compare non-adjacent years
         y = {"end": c["end"]}
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
         y["gm"] = div(sub(c["rev"], c["cogs"]), c["rev"])
+        if c.get("nm"):
+            y["nm"] = ["gm", "dio", "dpo"]  # shown as n/m, not as a number or a blank
         cc = div(c["cfo"], c["ni"]) if (c["ni"] or 0) > 0 else None
         y["cash_conv"] = cc if cc is not None and cc <= 10 else None  # net income near zero: the ratio explodes (BP: 445x)
         y["dso"] = None if div(c["rec"], c["rev"]) is None else 365 * c["rec"] / c["rev"]
@@ -259,15 +353,41 @@ def metrics(rows, financial=False):
         y["dpo"] = None if div(c["ap"], c["cogs"]) is None else 365 * c["ap"] / c["cogs"]
         y["z"] = None if financial else altman(c)
         if p:
-            y["growth"] = None if div(c["rev"], p["rev"]) is None else c["rev"] / p["rev"] - 1
-            avg_ta = None if None in (c["ta"], p["ta"]) else (c["ta"] + p["ta"]) / 2
+            mixed = [k for k in c.get("mixed", ()) if k in PLAIN]
+            days = (date.fromisoformat(c["end"]) - date.fromisoformat(p["end"])).days
+            gap = not 350 <= days <= 380
+            why = (f"the previous fiscal year in the data ends {days} days earlier, not about a year earlier" if gap
+                   else None if financial else series_break(c, p, mixed))
+            y["growth"] = None if why or "rev" in mixed or div(c["rev"], p["rev"]) is None else c["rev"] / p["rev"] - 1
+            avg_ta = None if gap or "ta" in mixed or None in (c["ta"], p["ta"]) else (c["ta"] + p["ta"]) / 2
             y["accruals"] = div(sub(c["ni"], c["cfo"]), avg_ta)
-            y["beneish"] = None if financial else beneish(c, p)
-            y["m"] = y["beneish"]["m"] if y["beneish"] else None
-            y["piotroski"] = None if financial else piotroski(c, p)
-            pio = y["piotroski"]
-            # Scale to the usual 0-9 range when a check had no data, so thresholds mean the same thing.
-            y["f"] = round(9 * pio["f"] / pio["of"]) if pio and pio["of"] >= 7 else None
+            y["beneish"], y["m"], y["piotroski"], y["f"] = None, None, None, None
+            if why:
+                y["break"] = f"Not scored for the year ended {c['end']}: {why}. The models that compare two years do not apply."
+                if not gap:
+                    y.update(gm=None, dso=None)  # this year's revenue is in doubt: no ratio built on it
+                    y.pop("nm", None)
+            elif not financial:
+                b = beneish(c, p, mixed)
+                if b and b["outside"]:
+                    said = _listing([f"{k} is {v:,.2f}" for k, v in b["outside"]])
+                    y["m_why"] = (f"Not scored for the year ended {c['end']}: {said}, outside the range this site accepts "
+                                  "for the model's inputs (0.1 to 10, and -1 to 1 for TATA). A value that far out usually "
+                                  "comes from a figure near zero in one of the two years.")
+                elif b:
+                    y["beneish"], y["m"] = b, b["m"]
+                elif mixed:
+                    y["m_why"] = (f"Not scored for the year ended {c['end']}: too many of the model's inputs come from tags "
+                                  "that differ between the two years.")
+                y["piotroski"] = pio = piotroski(c, p, mixed)
+                # Scale to the usual 0-9 range when a check had no data, so thresholds mean the same thing.
+                y["f"] = round(9 * pio["f"] / pio["of"]) if pio["of"] >= 7 else None
+                if mixed:
+                    y["mixed"] = mixed
+                    y["pair_note"] = (f"This year's {_listing([PLAIN[k] for k in mixed])} come{'s' if len(mixed) == 1 else ''} "
+                                      "from a different XBRL tag than last year's, and neither tag gives the other year's "
+                                      "figure within 25%, so no year-over-year ratio is built on "
+                                      f"{'it' if len(mixed) == 1 else 'them'}.")
         out.append(y)
     return out
 
@@ -275,9 +395,9 @@ def metrics(rows, financial=False):
 def flags(years, financial):
     """Plain-English findings for the latest year. level: red | amber | green."""
     if financial:
-        return [("amber", "Bank or insurer: most screens don't apply",
-                 "No current assets or cost of revenue are reported. Beneish, Altman and Piotroski were built on "
-                 "industrial companies, so read the scores below with caution.")]
+        return [("amber", "No current assets or cost of revenue reported: most screens don't apply",
+                 "Beneish, Altman and Piotroski were built on industrial companies and need current assets and cost of "
+                 "revenue, so they are not computed here. Banks, insurers and some holding companies report this way.")]
     if len(years) < 2:
         return []
     c, p = years[-1], years[-2]
@@ -286,47 +406,54 @@ def flags(years, financial):
     if c.get("m") is not None:
         if c["m"] > M_THRESHOLD:
             top = sorted(((BENEISH[k][0] * (v - (0 if k == "TATA" else 1)), k) for k, v in b["idx"].items()), reverse=True)[0][1]
-            out.append(("red", f"Beneish M-score {c['m']:.2f} is above {M_THRESHOLD}",
-                        f"That profile resembles the earnings manipulators in Beneish's sample. "
-                        f"The biggest push comes from {top}: {BENEISH[top][3].lower()}."
-                        + (" Fast-growing companies often trip the model on growth alone, so check the other indices."
-                           if top == "SGI" else "")))
+            out.append(("red", f"Beneish M-score {c['m']:.2f} is above the study's {M_THRESHOLD} cut-off",
+                        f"The model screens high on this year's figures. The largest contribution comes from {top}: "
+                        f"{BENEISH[top][3].lower()}. Read the notes behind that line in the annual report."
+                        + (" Sales growth alone often lifts the score, so compare the other indices." if top == "SGI" else "")))
         elif c["m"] < -2.22:
-            out.append(("green", f"Beneish M-score {c['m']:.2f} is well clear of the line",
-                        "Below -2.22, Beneish's model rarely flags a company."))
-    if b and b["idx"]["DSRI"] > 1.3 and "DSRI" not in b["imputed"]:
-        out.append(("red" if b["idx"]["DSRI"] > 1.465 else "amber", "Receivables outran sales",
-                    f"Days sales outstanding went from {p['dso']:.0f} to {c['dso']:.0f}. "
-                    "Sales booked but not yet collected can be pulled forward or simply uncollectable."))
+            out.append(("green", f"Beneish M-score {c['m']:.2f} is below -2.22",
+                        "Below -2.22 the model rarely screens a company high."))
+    if b and b["idx"]["DSRI"] > 1.3 and "DSRI" not in b["imputed"] and None not in (c.get("dso"), p.get("dso")):
+        out.append(("red" if b["idx"]["DSRI"] > 1.465 else "amber", "Receivables grew faster than sales",
+                    f"Days sales outstanding went from {p['dso']:.0f} to {c['dso']:.0f} in one year. "
+                    "Read the receivables note and the revenue-recognition policy in the annual report."))
     cc = [y["cash_conv"] for y in years[-3:] if y.get("cash_conv") is not None]
     if c.get("cash_conv") is not None and c["cash_conv"] < 0.8:
         weak = sum(v < 0.8 for v in cc)
         said = ("Operating cash flow was negative while net income was positive this year" if c["cash_conv"] < 0
                 else f"Operating cash flow was {c['cash_conv']:.0%} of net income this year")
-        out.append(("red" if weak >= 2 or c["cash_conv"] < 0 else "amber", "Profit is not turning into cash", said
-                    + (f", and under 80% in {weak} of the last {len(cc)} years." if weak >= 2 else ".")))
+        out.append(("red" if weak >= 2 or c["cash_conv"] < 0 else "amber", "Cash conversion below 0.8", said
+                    + (f", and under 80% in {weak} of the last {len(cc)} years." if weak >= 2 else ".")
+                    + " Read the cash flow statement and the working-capital notes."))
     elif c.get("cash_conv") is not None and c["cash_conv"] > 1.1:
-        out.append(("green", "Cash flow backs up earnings", f"Operating cash flow was {c['cash_conv']:.1f}x net income."))
+        out.append(("green", "Operating cash flow above net income", f"Operating cash flow was {c['cash_conv']:.1f}x net income."))
     if c.get("accruals") is not None and c["accruals"] > 0.1:
-        out.append(("amber", "High accruals", f"Net income exceeded operating cash flow by {c['accruals']:.0%} of assets. "
-                    "Sloan (1996) found high-accrual firms tend to see earnings fall back."))
-    if c.get("dio") and p.get("dio") and c["dio"] > 1.2 * p["dio"] and c["dio"] - p["dio"] >= 10 and (c.get("growth") or 0) < c["dio"] / p["dio"] - 1:
-        out.append(("amber", "Inventory piling up", f"Days inventory rose from {p['dio']:.0f} to {c['dio']:.0f}, faster than sales grew. "
-                    "Watch for write-downs or discounting."))
+        out.append(("amber", "Accruals above 10% of assets", f"Net income exceeded operating cash flow by {c['accruals']:.0%} "
+                    "of average assets (Sloan's 1996 accruals measure). Read the reconciliation from net income to "
+                    "operating cash flow in the cash flow statement."))
+    # Adjacent years only: a break covers a gap in the years, and the inventory and cost lines must share a tag.
+    if (not c.get("break") and not {"inv", "cogs"} & set(c.get("mixed", ())) and c.get("dio") and p.get("dio")
+            and c["dio"] > 1.2 * p["dio"] and c["dio"] - p["dio"] >= 10 and (c.get("growth") or 0) < c["dio"] / p["dio"] - 1):
+        out.append(("amber", "Inventory days rose faster than sales", f"Days inventory went from {p['dio']:.0f} to "
+                    f"{c['dio']:.0f} in one year, while revenue grew {c.get('growth') or 0:.0%}. Read the inventory note "
+                    "in the annual report."))
     if c.get("z") is not None:
+        z = "below -100" if c["z"] < -100 else f"of {c['z']:.2f}"  # total assets near zero: the figure itself means nothing
         if c["z"] < 1.1:
-            out.append(("red", f"Altman Z'' of {c['z']:.2f} is in the distress zone", "Below 1.1 the model reads elevated bankruptcy risk."))
+            out.append(("red", f"Altman Z'' {z} is in the model's distress zone", "Below 1.1 is the model's distress zone. "
+                        "Read the liquidity and debt notes in the annual report."
+                        + (" A figure this far below zero usually means total assets are close to zero." if c["z"] < -100 else "")))
         elif c["z"] < 2.6:
-            out.append(("amber", f"Altman Z'' of {c['z']:.2f} is in the grey zone", "Between 1.1 and 2.6 the model is inconclusive."))
+            out.append(("amber", f"Altman Z'' {z} is in the model's grey zone", "Between 1.1 and 2.6 the model is inconclusive."))
         else:
-            out.append(("green", f"Altman Z'' of {c['z']:.2f} is in the safe zone", "Above 2.6 the model reads low bankruptcy risk."))
+            out.append(("green", f"Altman Z'' {z} is in the model's safe zone", "Above 2.6 is the model's safe zone."))
     if c.get("f") is not None:
         pio = c["piotroski"]
         scaled = "" if pio["of"] == 9 else f" Scaled from {pio['f']} of {pio['of']} checks with data."
         if c["f"] <= 3:
-            out.append(("red", f"Piotroski F-score {c['f']} of 9", "Fundamentals weakened on most of the checks." + scaled))
+            out.append(("red", f"Piotroski F-score {c['f']} of 9", "Most of the nine checks failed." + scaled))
         elif c["f"] >= 7:
-            out.append(("green", f"Piotroski F-score {c['f']} of 9", "Fundamentals improved on most of the checks." + scaled))
+            out.append(("green", f"Piotroski F-score {c['f']} of 9", "Most of the nine checks passed." + scaled))
     order = {"red": 0, "amber": 1, "green": 2}
     return sorted(out, key=lambda f: order[f[0]])
 
