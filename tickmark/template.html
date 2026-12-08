@@ -92,7 +92,6 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 </style>
 </head>
 <body>
-<div role="note" style="background:var(--panel);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);font-size:14px"><div style="max-width:1240px;margin:0 auto"><b>Figures under review.</b> A data error makes some revenue figures, scores and flags on this site wrong. A fix is in progress. Do not rely on them until this notice is removed.</div></div>
 <header class="band top"><div class="wrap">
   <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC annual reports</small></div>
   <div class="find">
@@ -105,10 +104,10 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 <main id="main"></main>
 
 <footer class="band method"><div class="wrap">
-  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, the study's cut-off, the model screens high; many companies above it have done nothing wrong. Missing ratios count as neutral (1.0); with more than two missing, no score is shown. No score either when any of the eight ratios is outside 0.1 to 10 (TATA outside −1 to 1): these bounds are this site's rule, not the study's, because a ratio that far out comes from a figure near zero in one year.</p><p>Not scored across a break: when revenue is missing, zero or negative in either year, changes more than ten times, or comes from two tags that disagree, or when the two fiscal years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and the page says why. A line whose two years come from different tags is left out of every year-over-year ratio unless one tag also gives the other year's figure within 25%.</p></div>
+  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, the study's cut-off, the model screens high; many companies above it have done nothing wrong. Missing ratios count as neutral (1.0); with more than two missing, no score is shown. No score either when any of the eight ratios is outside 0.1 to 10 (TATA outside −1 to 1): these bounds are this site's rule, not the study's, because a ratio that far out comes from a figure near zero in one year.</p><p>Not scored across a break: when revenue is zero or negative in either year, changes more than ten times, or comes from two tags that disagree, or when the two fiscal years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and the page says why. A year with no revenue under the tags this site reads gets no M-score and keeps the checks that need no revenue. A line whose two years come from different tags is left out of every year-over-year ratio unless one tag also gives the other year's figure within 2%.</p></div>
   <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe. Scores below −100 come from total assets near zero and are shown as “below −100”.</p></div>
   <div><h3>Piotroski F-score</h3><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
-  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p id="built"></p></div>
+  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p>Known limits: a filer can report revenue under a tag this site does not read, or give the full-year figure a period that is not a year, and then no revenue is shown. When a filing tags two revenue totals and its own arithmetic does not say which one the income statement uses, the page takes the total-revenue tag and names the other figure under the table. A cost of revenue tag can cover only part of the costs, which overstates gross margin. An older year can hold restated figures beside a year that was not restated.</p><p id="built"></p></div>
 </div></footer>
 
 <script>const DATA=/*DATA*/null</script>
@@ -186,6 +185,7 @@ function show(c) {
   const form = esc(c.form || '10-K');
   observers.splice(0).forEach(o => o.disconnect());
   const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
+  const two = ys.filter(y => y.rev_other != null).map(y => `${fy(y.end)} (${money(y.rev)} and ${money(y.rev_other)})`);
   const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
   const headline = reds ? `red flag${reds>1?'s':''} from ${fy(last.end)} ${form} data${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Every finding is green.' : 'red flags, and nothing stood out either way.';
   const b = last.beneish, pio = last.piotroski;
@@ -211,7 +211,7 @@ function show(c) {
   <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
     ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => nm(y, 'gm', pct(y.gm))], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => nm(y, 'dio', num(y.dio, 0))], ['Days payables', y => nm(y, 'dpo', num(y.dpo, 0))], ['Total assets', y => money(y.ta)]]
       .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing tags two revenue totals for ${two.join(', ')}. The first figure of each pair is used here, and nothing in the filing's own arithmetic says which one the income statement shows, so ratios built on revenue would differ with the other.` : ''}</p></div></section>`;
   PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
   document.title = `${c.ticker} · Tickmark`;
 }

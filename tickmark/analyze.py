@@ -7,9 +7,11 @@ ANNUAL_FORMS = ("10-K", "20-F", "40-F")  # domestic, foreign private issuer, Can
 # Each line item: (kind, [us-gaap concepts in priority order], unit).
 # Filers switch concepts over time (e.g. ASC 606 revenue in 2018), so concepts fill gaps per year (see extract).
 ITEMS = {
-    "rev": ("flow", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
-                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet",
-                     "RevenuesNetOfInterestExpense", "RegulatedAndUnregulatedOperatingRevenue"], MONEY),
+    # Total-revenue concepts first, then revenue from contracts with customers, which leaves out lease, interest and
+    # hedging lines and so can sit below or above the income-statement total (see _revenue).
+    "rev": ("flow", ["Revenues", "RegulatedAndUnregulatedOperatingRevenue", "RevenuesNetOfInterestExpense", "SalesRevenueNet",
+                     "RevenueFromContractWithCustomerExcludingAssessedTax",
+                     "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"], MONEY),
     "cogs": ("flow", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"], MONEY),
     "sga": ("flow", ["SellingGeneralAndAdministrativeExpense"], MONEY),
     "s_m": ("flow", ["SellingAndMarketingExpense"], MONEY),
@@ -38,7 +40,10 @@ ITEMS = {
     "eq_all": ("instant", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], MONEY),
     "le": ("instant", ["LiabilitiesAndStockholdersEquity"], MONEY),
     "re": ("instant", ["RetainedEarningsAccumulatedDeficit"], MONEY),
-    "excise": ("flow", ["ExciseAndSalesTaxes"], MONEY),  # only to recognise revenue gross of excise (see _revenue)
+    # The next three are read only to tell which revenue concept the income statement totals (see _revenue).
+    "excise": ("flow", ["ExciseAndSalesTaxes"], MONEY),
+    "gp": ("flow", ["GrossProfit"], MONEY),
+    "costs": ("flow", ["CostsAndExpenses", "OperatingExpenses", "OperatingCostsAndExpenses", "BenefitsLossesAndExpenses"], MONEY),
 }
 
 # The same line items in the IFRS taxonomy (ifrs-full), used by most foreign filers on 20-F and 40-F.
@@ -71,6 +76,8 @@ IFRS = {
     "le": ["EquityAndLiabilities"],
     "re": ["RetainedEarnings"],
     "excise": [],
+    "gp": ["GrossProfit"],
+    "costs": [],
 }
 
 # Beneish (1999) sample means: the study's flagged sample vs its comparison sample.
@@ -89,6 +96,8 @@ M_THRESHOLD = -1.78
 # such index can carry the whole score (Kelso's AQI of 78,086), so no M-score is given.
 INDEX_RANGE, TATA_RANGE = (0.1, 10), (-1, 1)
 # The lines each comparison with the year before uses. A line whose two years come from tags that disagree is left out.
+SAME = 0.02   # two tags give "the same figure" for a year when they are within 2% of each other
+PART = 0.5    # a revenue tag under half of another listed one for the year is a part of the total, not the total
 NEEDS = {"DSRI": ("rec", "rev"), "GMI": ("rev", "cogs"), "AQI": ("ca", "ppe", "ta"), "SGI": ("rev",), "DEPI": ("dep", "ppe"),
          "SGAI": ("sga", "rev"), "LVGI": ("cl", "ltd", "ta"), "TATA": (),
          "Return on assets improved": ("ni", "ta"), "Long-term leverage fell": ("ltd", "ta"),
@@ -102,7 +111,6 @@ PLAIN = {"rev": "revenue", "cogs": "cost of revenue", "rec": "receivables", "ca"
 # IFRS fallbacks for these differ in scope (trade vs trade-and-other receivables, long-term vs all borrowings,
 # owners' vs total profit, diluted vs basic shares): one concept per company, never a mix across years.
 LOCKED = {"rec", "ltd", "ap", "ppe", "dep", "ebit", "ni", "shares"}
-GROSS = "RevenueFromContractWithCustomerIncludingAssessedTax"  # revenue gross of sales and excise taxes
 
 
 def _annual(facts, concept, kind, unit):
@@ -149,28 +157,49 @@ def _one(maps, keep):
     return max(maps, key=lambda m: sum(e in m for e in keep), default={})
 
 
-def _revenue(end, maps, concepts, excise):
-    """Index of the concept that gives one year's revenue. The income-statement total is the largest listed concept: a
-    filer can tag a smaller line with a higher-priority one (JinkoSolar's 2022-24 "Revenues" is CNY 0.3B beside a CNY 83B
-    total; ADM's contract revenue is $25B of $80B). Revenue gross of excise taxes gives way to the net figure when the
-    filing tags the excise and gross minus excise equals another listed concept (Philip Morris, Brown-Forman). None when
-    two concepts differ by exactly 1,000 or 1,000,000 times: a units slip, and nothing says which side is right
-    (FinVolution's slip is the small figure, SS Innovations' the large one)."""
+def _revenue(end, maps, excise, ties):
+    """-> (index of the concept that gives one year's revenue, the other total the filing tags or None).
+    Several listed concepts can report the same year, and they are not always the same figure. In order:
+    1. Two that differ by exactly 1,000 or 1,000,000 times are a units slip, and nothing says which side is right
+       (FinVolution's slip is the small figure, SS Innovations' the large one): no revenue, index None.
+    2. A concept gross of excise taxes is dropped when the filing tags the excise and the concept less the excise equals
+       another listed one (Philip Morris; Molson Coors, whose gross figure sits under the "excluding tax" tag).
+    3. The one the filing's own arithmetic ties to is the total: revenue less a listed cost of revenue is the tagged
+       gross profit, or revenue less the tagged total costs is the tagged operating income (JinkoSolar, NetApp, Hasbro,
+       Williams, whose contract revenue runs a third above its total).
+    4. Failing that, a concept under half of the largest is a part, not the total (ADM's contract revenue is $25B of
+       $80B). Where both figures could be tested against step 3, the largest was the total in 41 of 45 such years.
+    5. Of the rest, the first in the listed order, total-revenue concepts before contract revenue. Taking the largest
+       instead switches tags from year to year where contract revenue runs a little above or below the total
+       (utilities, miners, energy), and it agreed with step 3 less often.
+    When step 5 decides and another concept left after step 4 differs by more than 2%, that figure is returned too, so
+    the page can say the filing tags two totals: between half and 98% of the largest, the tests against step 3 split."""
     got = {i: m[end] for i, m in enumerate(maps) if end in m}
     if any(w and abs(v / w / k - 1) < .005 for v in got.values() for w in got.values() for k in (1e3, 1e6)):
-        return None
-    g, tax = (concepts.index(GROSS) if GROSS in concepts else None), excise.get(end)
-    if g in got and tax and any(abs(got[g] - tax - v) <= .01 * abs(v) for i, v in got.items() if i != g):
-        del got[g]
-    return max(got, key=got.get)
+        return None, None
+    # Only an excise above 2% of the net figure counts: under that the two are the same figure, and a small tagged
+    # excise beside two equal concepts would drop both (Casey's 2017, Helmerich & Payne 2023). The smallest figure
+    # is never dropped, so one always remains.
+    tax = excise.get(end) or 0
+    got = {g: v for g, v in got.items()
+           if not any(tax > SAME * abs(w) and abs(v - tax - w) <= .01 * abs(w) for i, w in got.items() if i != g)}
+    fits = [i for i, v in got.items() if any(abs(v - less - left) <= .005 * abs(v) for less, left in ties)]
+    if fits:
+        return min(fits), None
+    top = max(got.values())
+    if top > 0:
+        got = {i: v for i, v in got.items() if v >= PART * top}
+    i = min(got)
+    other = max(got.values(), key=lambda v: abs(v - got[i]))
+    return i, None if abs(other - got[i]) <= SAME * abs(got[i]) else other
 
 
 def _agree(ms, i, j, a, b):
-    """Years a and b, read from concepts i and j, may be compared when it is the same concept, or when one concept also
-    reports the other year within 25% of the figure used there: a synonym, not a different scope. The evidence must
-    come from the pair's own years; agreement on an older year does not cover a concept whose meaning drifted."""
-    near = lambda x, y: x and abs(y / x - 1) <= .25
-    return i == j or a in ms[j] and near(ms[i][a], ms[j][a]) or b in ms[i] and near(ms[j][b], ms[i][b])
+    """Year a, read from concept i, and year b, read from concept j, may be compared when one concept gives both figures:
+    it is the same concept, or one of the two also reports the other year within 2% of the figure used there. Anything
+    looser compares two definitions: 25% let AMTD Digital's two revenue tags, 2.7 times apart in the newer year, pass."""
+    return i == j or any(e in ms[t] and used and abs(ms[t][e] / used - 1) <= SAME
+                         for t, e, used in ((i, b, ms[j][b]), (j, a, ms[i][a])))
 
 
 def _form(facts, concepts):
@@ -215,10 +244,14 @@ def extract(companyfacts, years=6):
             pick[k] = dict.fromkeys(series[k], -1)  # one concept for every year
             continue
         if k == "rev":
-            excise = maps["excise"][0] if maps["excise"] else {}
-            pick[k] = {e: _revenue(e, ms, names[k], excise) for e in set().union(*ms)}
-            slips = {e for e, i in pick[k].items() if i is None}
-            pick[k] = {e: i for e, i in pick[k].items() if i is not None}
+            excise, gross, opinc = (maps[x][0] if maps[x] else {} for x in ("excise", "gp", "ebit"))
+            # (what comes off revenue, what is left) for each identity the filing tags that year
+            ties = lambda e: ([(m[e], gross[e]) for m in maps["cogs"] if e in m and e in gross]
+                              + [(m[e], opinc[e]) for m in maps["costs"] if e in m and e in opinc])
+            found = {e: _revenue(e, ms, excise, ties(e)) for e in set().union(*ms)}
+            slips = {e for e, (i, _) in found.items() if i is None}
+            other = {e: v for e, (_, v) in found.items()}
+            pick[k] = {e: i for e, (i, _) in found.items() if i is not None}
         else:
             pick[k] = {e: i for i in reversed(range(len(ms))) for e in ms[i]}
         series[k] = {e: ms[i][e] for e, i in pick[k].items()}
@@ -230,7 +263,7 @@ def extract(companyfacts, years=6):
             series["sga"][e], pick["sga"][e] = v, len(maps["sga"]) - 1
     rows = []
     for e in keep:
-        r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips}
+        r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips, "rev_other": other.get(e)}
         if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
             r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
         if rows:
@@ -310,18 +343,22 @@ def piotroski(c, p, mixed=()):
 
 
 def series_break(c, p, mixed=()):
-    """Why two adjacent years' revenue can't be compared, or None."""
+    """Why two adjacent years' revenue can't be compared, or None. A year with no revenue under the tags read is not a
+    break: the checks that need no revenue still stand (Novartis and Sanofi report it under a tag outside the list)."""
     if c.get("slip") or p.get("slip"):
         return ("two revenue tags for this year or the one before differ by exactly 1,000 or 1,000,000 times, a units "
                 "error in the filing, so revenue is not known")
-    if not c["rev"] or not p["rev"] or c["rev"] < 0 or p["rev"] < 0:
-        return "revenue is missing, zero or negative in this year or the one before"
-    if not 0.1 <= c["rev"] / p["rev"] <= 10:
+    cr, pr = c["rev"], p["rev"]
+    if cr is None or pr is None:
+        return None  # only the checks built on revenue lack data, and metrics() says why there is no M-score
+    if cr <= 0 or pr <= 0:
+        return "revenue is zero or negative in this year or the one before"
+    if not 0.1 <= cr / pr <= 10:
         return ("revenue changed more than ten times from the year before, which usually means a first year of sales, "
                 "a merger, or a change in how the figures are tagged")
     if "rev" in mixed:
         return ("revenue in the two years comes from different XBRL tags, and neither tag gives the other year's "
-                "figure within 25%")
+                "figure within 2%")
     return None
 
 
@@ -343,6 +380,8 @@ def metrics(rows, financial=False):
         p = rows[i - 1] if i else None
         y = {"end": c["end"]}
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
+        if c.get("rev_other") is not None:
+            y["rev_other"] = c["rev_other"]  # the filing tags a second revenue total, and nothing in it says which is which
         y["gm"] = div(sub(c["rev"], c["cogs"]), c["rev"])
         if c.get("nm"):
             y["nm"] = ["gm", "dio", "dpo"]  # shown as n/m, not as a number or a blank
@@ -376,6 +415,10 @@ def metrics(rows, financial=False):
                                   "comes from a figure near zero in one of the two years.")
                 elif b:
                     y["beneish"], y["m"] = b, b["m"]
+                elif c["rev"] is None or p["rev"] is None:
+                    y["m_why"] = (f"Not scored for the year ended {c['end']}: no full-year revenue under the XBRL tags this "
+                                  "site reads, in this year or the one before, and the M-score needs both. The filing may "
+                                  "report revenue under another tag, or with a period other than a year.")
                 elif mixed:
                     y["m_why"] = (f"Not scored for the year ended {c['end']}: too many of the model's inputs come from tags "
                                   "that differ between the two years.")
@@ -386,7 +429,7 @@ def metrics(rows, financial=False):
                     y["mixed"] = mixed
                     y["pair_note"] = (f"This year's {_listing([PLAIN[k] for k in mixed])} come{'s' if len(mixed) == 1 else ''} "
                                       "from a different XBRL tag than last year's, and neither tag gives the other year's "
-                                      "figure within 25%, so no year-over-year ratio is built on "
+                                      "figure within 2%, so no year-over-year ratio is built on "
                                       f"{'it' if len(mixed) == 1 else 'them'}.")
         out.append(y)
     return out

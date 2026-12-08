@@ -91,6 +91,101 @@ class RevenueTotal(unittest.TestCase):
         self.assertEqual([r["rev"] for r in rows], [211949, 256513])
         self.assertEqual(rows[1]["mixed"], [])  # the two tags agree on 2021, so 2021 and 2022 compare
 
+    def test_total_revenue_tag_comes_first_when_tags_run_close(self):
+        # Williams pattern: hedging losses sit in total revenues, so contract revenue runs above the total. Con Edison
+        # pattern: the two leapfrog. Taking the largest would switch tags between years; the total-revenue tag does not.
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "Revenues": usd([(2023, 15256), (2024, 10503), (2025, 11950)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2023, 15100), (2024, 12632), (2025, 14899)])}}}
+        rows = extract(facts)[0]
+        self.assertEqual([r["rev"] for r in rows], [15256, 10503, 11950])
+        self.assertEqual([r["mixed"] for r in rows], [[], [], []])
+        # Nothing in the filing says which is the total, so the other figure is kept for the page to name. 2023: within 2%.
+        self.assertEqual([r["rev_other"] for r in rows], [None, 12632, 14899])
+        self.assertEqual(metrics([dict(row(**BASE), end="2024-12-31"), dict(row(**BASE), end="2025-12-31", rev_other=120.0)])[1]["rev_other"], 120.0)
+        self.assertNotIn("rev_other", metrics([row(**BASE)])[0])
+
+    def test_a_tag_under_half_of_another_is_a_part(self):
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = lambda v: {"facts": {"us-gaap": {"Revenues": usd([(2024, v), (2025, v)]),
+                                                 "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 100), (2025, 100)])}}}
+        part, close = extract(facts(49))[0][1], extract(facts(51))[0][1]
+        self.assertEqual((part["rev"], part["rev_other"]), (100, None))
+        self.assertEqual((close["rev"], close["rev_other"]), (51, 100))  # too close to call: used, and the other is named
+
+    def test_the_filings_own_arithmetic_names_the_total(self):
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        # NetApp pattern: "Revenues" holds a smaller line; revenue less cost of revenue is the tagged gross profit.
+        gross = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 5657), (2025, 5907)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 6268), (2025, 6572)]),
+            "CostOfRevenue": usd([(2024, 1836), (2025, 1955)]),
+            "GrossProfit": usd([(2024, 4432), (2025, 4617)])}}}
+        rows = extract(gross)[0]
+        self.assertEqual([r["rev"] for r in rows], [6268, 6572])
+        self.assertEqual([r["rev_other"] for r in rows], [None, None])  # the arithmetic decided: nothing to caveat
+        # Hasbro pattern: no gross profit tag; revenue less total costs and expenses is the tagged operating income.
+        operating = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 4746), (2025, 5366)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 4136), (2025, 4701)]),
+            "CostsAndExpenses": usd([(2024, 3446), (2025, 4690)]),
+            "OperatingIncomeLoss": usd([(2024, 690), (2025, 11)])}}}
+        self.assertEqual([r["rev"] for r in extract(operating)[0]], [4136, 4701])
+        # Williams pattern: the total is 62% of contract revenue, and the arithmetic still names it. JinkoSolar pattern:
+        # the small "Revenues" is a part, and the arithmetic names the large figure. The tie outranks size both ways.
+        small = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 10965), (2025, 333)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 17773), (2025, 83127)]),
+            "CostsAndExpenses": usd([(2024, 7947)]), "OperatingIncomeLoss": usd([(2024, 3018)]),
+            "CostOfRevenue": usd([(2025, 70849)]), "GrossProfit": usd([(2025, 12278)])}}}
+        self.assertEqual([r["rev"] for r in extract(small)[0]], [10965, 83127])
+
+    def test_a_figure_gross_of_tagged_excise_is_dropped_whatever_its_tag(self):
+        # Molson Coors pattern: the gross figure sits under the "excluding tax" tag and the net one under "including".
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 13734), (2025, 13040)]),
+            "RevenueFromContractWithCustomerIncludingAssessedTax": usd([(2024, 11627), (2025, 11141)]),
+            "ExciseAndSalesTaxes": usd([(2024, 2107), (2025, 1899)])}}}
+        self.assertEqual([r["rev"] for r in extract(facts)[0]], [11627, 11141])
+
+    def test_a_small_tagged_excise_drops_nothing(self):
+        # Casey's 2017 and Helmerich & Payne 2023: two concepts equal or 0.3% apart beside an excise under 2% of them.
+        # Read as "gross of excise", each concept dropped the other, no revenue was left and the company fell off the site.
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 7506587), (2025, 2872421)]),
+            "SalesRevenueNet": usd([(2024, 7506587)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2025, 2862677)]),
+            "ExciseAndSalesTaxes": usd([(2024, 866), (2025, 1800)])}}}
+        rows = extract(facts)[0]
+        self.assertEqual([(r["rev"], r["rev_other"]) for r in rows], [(7506587, None), (2872421, None)])
+
+    def test_the_revenue_rule_always_names_a_listed_figure(self):
+        # Whatever the filing tags, the rule returns a concept that has the year, or None for a units slip.
+        import random
+        rnd = random.Random(7)
+        for _ in range(3000):
+            base = rnd.choice([0, 1, 100, 5000, 123456])
+            maps = [{"e": v} for v in (rnd.choice([base, base * 1.004, base * 1.05, base * .4, -base, base * 1000, base + 7])
+                                       for _ in range(rnd.randint(1, 4)))]
+            excise = rnd.choice([{}, {"e": 0}, {"e": 7}, {"e": base * .004}, {"e": base * .05}, {"e": -base * .05}, {"e": base}])
+            ties = [(rnd.choice([0, base * .6]), rnd.choice([base * .4, 0, -1]))] * rnd.randint(0, 1)
+            i, other = analyze._revenue("e", maps, excise, ties)
+            self.assertTrue(i is None and other is None or 0 <= i < len(maps), (maps, excise, ties))
+
+    def test_one_tag_for_both_years_when_the_other_runs_apart(self):
+        # AMTD Digital pattern: two tags 12% apart in one year and 2.7 times apart in the next. The newer pair reads one
+        # tag for both years; the older pair has no tag that gives both figures, so it is not compared.
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 204), (2025, 1361)]),
+            "RevenueFromContractWithCustomerIncludingAssessedTax": usd([(2023, 253), (2024, 228), (2025, 501)])}}}
+        rows = extract(facts)[0]
+        self.assertEqual([r["rev"] for r in rows], [253, 204, 1361])
+        self.assertEqual([r["mixed"] for r in rows], [[], ["rev"], []])
+
     def test_largest_revenue_under_ifrs(self):
         flow = lambda pairs: {"units": {"EUR": [fact(v, f"{y}-12-31", f"{y + 1}-04-01", f"{y}-01-01", "20-F") for y, v in pairs]}}
         facts = {"facts": {"ifrs-full": {"Revenue": flow([(2023, 50), (2024, 70)]),
@@ -108,13 +203,25 @@ class Breaks(unittest.TestCase):
         titles = [f[1] for f in flags(years, False)]
         self.assertFalse([t for t in titles if t.startswith(("Beneish", "Piotroski", "Receivables", "Inventory"))])
 
-    def test_exactly_ten_times_and_a_missing_prior_year(self):
+    def test_exactly_ten_times_and_a_zero_prior_year(self):
         ten = metrics([row(**BASE), row(**{**BASE, "end": "2025-12-31", "rev": 1000.0, "cogs": 600.0})])[1]
         self.assertNotIn("break", ten)
         self.assertAlmostEqual(ten["growth"], 9.0)
-        zero = metrics([row(**{**BASE, "rev": 0.0}), row(**{**BASE, "end": "2025-12-31"})])[1]
-        self.assertIn("missing, zero or negative", zero["break"])
-        self.assertIsNone(zero["m"])
+        for prior in (0.0, -5.0):
+            zero = metrics([row(**{**BASE, "rev": prior}), row(**{**BASE, "end": "2025-12-31"})])[1]
+            self.assertIn("zero or negative", zero["break"])
+            self.assertIsNone(zero["m"]); self.assertIsNone(zero["f"])
+
+    def test_no_revenue_under_the_tags_read_is_not_a_break(self):
+        # Novartis pattern: revenue sits under a tag outside the list. Nothing says it is zero, and the seven Piotroski
+        # checks that need no revenue still stand; only the M-score, which needs revenue in both years, is not given.
+        for prior, cur in ((None, None), (100.0, None), (None, 100.0)):
+            y = metrics([row(**{**BASE, "rev": prior}), row(**{**BASE, "end": "2025-12-31", "rev": cur, "ni": 12.0, "cfo": 15.0})])[1]
+            self.assertNotIn("break", y)
+            self.assertIsNone(y["m"]); self.assertIsNone(y["growth"])
+            self.assertIn("no full-year revenue under the XBRL tags this site reads", y["m_why"])
+            self.assertEqual(y["piotroski"]["of"], 7)
+            self.assertIsNotNone(y["f"])
 
     def test_year_after_a_break_still_gets_findings(self):
         # FY24 is a break (no days sales outstanding); FY25 vs FY24 is comparable and receivables jump.
@@ -306,6 +413,10 @@ class PairGuard(unittest.TestCase):
                                          "CostOfGoodsAndServicesSold": self.usd([(2022, 60), (2023, 61), (2024, 70)])}}}
         # Agree on 2022 but not on 2023, one of the pair's own years (the JinkoSolar "Revenues" drift): not compared.
         self.assertEqual(extract(drifted)[0][2]["mixed"], ["cogs"])
+        near = {"facts": {"us-gaap": {"Revenues": self.usd([(2023, 100), (2024, 110)]),
+                                      "CostOfRevenue": self.usd([(2023, 60)]),
+                                      "CostOfGoodsAndServicesSold": self.usd([(2023, 57), (2024, 70)])}}}
+        self.assertEqual(extract(near)[0][1]["mixed"], ["cogs"])  # 57 against 60 on 2023 is 5% apart: two definitions
 
     def test_revenue_from_disagreeing_tags_is_a_break(self):
         rows = [row(**BASE), row(**{**BASE, "end": "2025-12-31", "rev": 300.0, "mixed": ["rev"]})]
@@ -404,6 +515,12 @@ class Page(unittest.TestCase):
         self.assertIn("from ${fy(last.end)} ${form} data", self.page)
         self.assertIn("Above −1.78: the study's cut-off", self.page)
         self.assertIn("these bounds are this site's rule, not the study's", self.page)
+
+    def test_limits_are_stated_and_the_two_totals_note_is_wired(self):
+        self.assertNotIn("Figures under review", self.page)  # the notice went out with the fix it stood in for
+        self.assertIn("Known limits:", self.page)
+        self.assertIn("y.rev_other != null", self.page)
+        self.assertIn("tags two revenue totals", self.page)
 
     def test_disclaimer_is_visible_beside_the_results(self):
         html = render([{"name": "x", "flags": [], "years": []}])

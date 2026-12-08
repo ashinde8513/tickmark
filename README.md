@@ -37,9 +37,18 @@ CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMA
 
 - Only annual-report facts are used: 10-K, 20-F and 40-F, with amendments. Flow items must cover 350 to 380 days, so quarterly figures inside an annual filing are ignored.
 - When a year is reported more than once, the latest filing wins, so restatements replace originals.
-- Each line item tries several us-gaap tags in priority order, year by year, because filers switch tags (ASC 606 revenue in 2018 is the common case). Revenue is the exception: when several listed revenue tags report the same year, the largest is taken as the income-statement total, because a filer can tag a smaller line with a higher-priority tag. Two exceptions: when two tags differ by exactly 1,000 or 1,000,000 times (a units slip) the year has no revenue, because nothing says which side is right, and revenue gross of excise taxes gives way to the net figure when the filing tags the excise and gross minus excise equals another revenue tag, so tobacco and spirits makers stay net of excise. SG&A is rebuilt from selling plus G&A when only those are tagged. Operating income falls back to pre-tax income.
-- Two years are compared only when their fiscal years end 350 to 380 days apart, and, line by line, when both years come from the same tag, or when one of the two tags also reports the other year within 25% of the figure used there. A line that fails is left out of every year-over-year ratio and the page names it.
-- Not scored across a break: when revenue is missing, zero or negative in either of two adjacent years, changes more than ten times between them, or comes from two tags that disagree, or when the years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and no year-over-year finding, and the page says why.
+- Each line item tries several us-gaap tags in priority order, year by year, because filers switch tags (ASC 606 revenue in 2018 is the common case). SG&A is rebuilt from selling plus G&A when only those are tagged. Operating income falls back to pre-tax income.
+- Revenue is read with more care, because a filing can tag several revenue figures for one year and they are not always the same number. In order:
+  1. Two tags that differ by exactly 1,000 or 1,000,000 times are a units slip. The year gets no revenue, because nothing says which side is right.
+  2. A figure gross of excise taxes is dropped when the filing tags the excise, the excise is more than 2% of the net figure, and gross minus excise equals another revenue tag, so tobacco and beer makers stay net of excise.
+  3. The figure that ties to the filing's own arithmetic is the total: revenue minus a tagged cost of revenue equals the tagged gross profit, or revenue minus the tagged total costs equals the tagged operating income.
+  4. Failing that, a tag under half of the largest is a part of the total and is dropped (a filer can put a small line under a total-revenue tag).
+  5. Of the rest, the total-revenue tag (`Revenues`, or `Revenue` under IFRS) comes before revenue from contracts with customers, which leaves out lease, interest and hedging lines and can sit a little above or below the total.
+
+  When step 5 decides and the other figure differs by more than 2%, the page names both figures under the numbers table, because nothing in the filing says which one the income statement shows.
+- Two years are compared only when their fiscal years end 350 to 380 days apart, and, line by line, when one tag gives both figures: both years come from the same tag, or one of the two tags also reports the other year within 2% of the figure used there. A line that fails is left out of every year-over-year ratio and the page names it.
+- Not scored across a break: when revenue is zero or negative in either of two adjacent years, changes more than ten times between them, or comes from two tags that disagree, or when the years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and no year-over-year finding, and the page says why.
+- A year with no revenue under the tags read is not a break. It gets no M-score and the page says why; the checks that need no revenue still run.
 - A gross margin outside -100% to 100% shows as n/m, and so do the days figures built on cost of revenue. An Altman Z'' below -100 (total assets near zero) shows as "below -100" and keeps its zone.
 - Beneish indices with missing inputs are set to a neutral 1.0 and labelled. With more than two missing, no M-score is shown. No M-score either when any index is outside 0.1 to 10 (TATA outside -1 to 1); the page names the index. These bounds are this site's rule, not the study's: an index that far out comes from a figure near zero in one year.
 - Foreign filers: IFRS tags (`ifrs-full`) are mapped to the same line items. When a company has both taxonomies, the one with the newest fiscal year wins (Toyota and Sony moved from US GAAP to IFRS).
@@ -53,6 +62,14 @@ CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMA
 Screens tell you which filing to read and where to look. They are not verdicts and not investment advice.
 XBRL tags vary by filer; check the filing before relying on any single figure.
 SEC's bulk data can lag a filer's newest annual report. As of December 2026 it has no figures from IFRS annual reports filed after mid-April 2026 (about 175 companies, TSMC, Toyota and Sony among them). The page says so when a company's latest year in the data is more than about 16 months old.
+
+Known gaps, counted on SEC's bulk file of 2026-12-04 (5,977 companies):
+
+- **No revenue shown.** 560 companies that the tool does not treat as financial show no revenue in their latest year, and 32 of them have total assets above $1 billion. Either the company reports none, or it reports revenue under a tag this tool does not read (Novartis and Sanofi use `RevenueFromSaleOfGoods`), or the filing gives the full-year figure a period that is not a year. The checks that need revenue are not run for them. The other checks are.
+- **Two revenue totals.** 68 companies tag two revenue totals more than 2% apart in their latest year (141 in any year), and the filing's own arithmetic does not say which one the income statement shows. The page uses the total-revenue tag and names the other figure under the numbers table.
+- **Years that are not compared.** For 309 companies the latest year is not scored against the year before: revenue is zero or negative (170), revenue changed more than ten times (107), the fiscal years do not end a year apart (26), no one tag gives both years' revenue (5), or the filing has a units error (1). The page gives the reason.
+- **Partial cost of revenue.** A cost of revenue tag can cover only part of the costs, which overstates gross margin (Crown Castle shows 97%). The tool does not detect this.
+- **Restated years.** Each year's figures come from the latest filing that reports that year, so an older year can hold restated figures beside a year that was not restated.
 
 ## Layout
 
