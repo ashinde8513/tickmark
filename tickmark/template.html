@@ -92,7 +92,7 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 </style>
 </head>
 <body>
-<div role="note" style="background:var(--panel);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);font-size:14px"><div style="max-width:1240px;margin:0 auto"><b>Figures under review.</b> A data error makes some revenue figures, scores and flags on this site wrong. A fix is in progress. Do not rely on them until this notice is removed.</div></div>
+<div role="note" style="background:var(--panel);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);font-size:14px"><div style="max-width:1240px;margin:0 auto"><b>Some figures can be off.</b> A cost of revenue tag may cover only part of the costs, and an older year may hold restated figures beside a year that was not restated. Check the filing before relying on a number.</div></div>
 <header class="band top"><div class="wrap">
   <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC annual reports</small></div>
   <div class="find">
@@ -105,10 +105,10 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 <main id="main"></main>
 
 <footer class="band method"><div class="wrap">
-  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, a company looks like the earnings manipulators in Beneish's 1999 study. Missing ratios count as neutral (1.0); with more than two missing, no score is shown.</p></div>
-  <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe.</p></div>
+  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, the study's cut-off, the model screens high; many companies above it have done nothing wrong. Missing ratios count as neutral (1.0); with more than two missing, no score is shown. No score either when any of the eight ratios is outside 0.1 to 10 (TATA outside −1 to 1): these bounds are this site's rule, not the study's, because a ratio that far out comes from a figure near zero in one year.</p><p>Not scored across a break: when revenue is zero or negative in either year, changes more than ten times, or comes from two tags that disagree, or when the two fiscal years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and the page says why. A year with no revenue under the tags this site reads gets no M-score and keeps the checks that need no revenue. A line whose two years come from different tags is left out of every year-over-year ratio unless one tag also gives the other year's figure within 2%.</p></div>
+  <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe. Scores below −100 come from total assets near zero and are shown as “below −100”.</p></div>
   <div><h3>Piotroski F-score</h3><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
-  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p id="built"></p></div>
+  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p>Known limits: a filer can report revenue under a tag this site does not read, or give the full-year figure a period that is not a year, and then no revenue is shown. A filing can tag revenue under two tags with different figures, such as total revenues beside revenue from contracts with customers. When its own arithmetic does not settle which is the total, the page uses the first of the two in its read order (the total-revenue tag when the filing has one) and names the other figure under the table. A total-revenue tag can include other income. A cost of revenue tag can cover only part of the costs, which overstates gross margin. An older year can hold restated figures beside a year that was not restated.</p><p id="built"></p></div>
 </div></footer>
 
 <script>const DATA=/*DATA*/null</script>
@@ -124,26 +124,28 @@ const setCurrency = code => { try { fmt = new Intl.NumberFormat('en-US', {style:
 const money = v => v == null ? '–' : fmt.format(v);
 const pct = v => v == null ? '–' : `${(v*100).toFixed(1)}%`;
 const num = (v, d=2) => v == null ? '–' : v.toFixed(d).replace('-', '−');
+// Ratios with no meaning (gross margin outside −100% to 100%, and the days figures built on cost of revenue).
+const nm = (y, k, s) => (y.nm || []).includes(k) ? 'n/m' : s;
 // 52/53-week years ending in early January belong to the prior fiscal year (2021-01-02 is FY20).
 const fy = e => { let y = +e.slice(0,4); if (e.slice(5,7) === '01' && +e.slice(8,10) <= 15) y--; return `FY${String(y).slice(2)}`; };
 const TICK = {
   red: '<svg class="tm" viewBox="0 0 32 32" aria-label="Red flag"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--red)" stroke-width="2.5"/><path d="M11 11l10 10M21 11L11 21" stroke="var(--red)" stroke-width="3" stroke-linecap="round"/></svg>',
   amber: '<svg class="tm" viewBox="0 0 32 32" aria-label="Look closer"><path d="M16 4l13 23H3z" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 12v7" stroke="var(--amber)" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="var(--amber)"/></svg>',
-  green: '<svg class="tm" viewBox="0 0 32 32" aria-label="Clean"><path d="M7 17l6 6L25 9" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  green: '<svg class="tm" viewBox="0 0 32 32" aria-label="No flag"><path d="M7 17l6 6L25 9" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const worst = c => c.flags.some(f => f.level === 'red') ? 'red' : c.flags.some(f => f.level === 'amber') ? 'amber' : 'green';
 
 // Panels: value accessor, bad zone, reference lines.
 const PANES = [
-  {k:'m', t:'Beneish M-score', d:'Above −1.78 looks like manipulators', lines:[-1.78], bad:v => v > -1.78, zone:[-1.78, Infinity]},
-  {k:'z', t:"Altman Z''", d:'Below 1.1 is distress, above 2.6 safe', lines:[1.1,2.6], bad:v => v < 1.1, zone:[-Infinity, 1.1]},
+  {k:'m', t:'Beneish M-score', d:"Above −1.78: the study's cut-off", lines:[-1.78], bad:v => v > -1.78, zone:[-1.78, Infinity]},
+  {k:'z', t:"Altman Z''", d:'Below 1.1 is distress, above 2.6 safe', lines:[1.1,2.6], bad:v => v < 1.1, zone:[-Infinity, 1.1], floor:-100},
   {k:'f', t:'Piotroski F-score', d:'0 to 9; 3 or less is weak', lines:[3,7], bad:v => v <= 3, zone:[-Infinity, 3.5], fix:[0,9], int:true},
   {k:'cash_conv', t:'Cash conversion', d:'Operating cash ÷ net income; below 0.8 is weak', lines:[0.8], bad:v => v < 0.8, zone:[-Infinity, 0.8]},
 ];
 
 const observers = [];
 function chart(svg, years, p) {
-  const pts = years.map((y, i) => ({i, v: y[p.k], end: y.end}));
+  const pts = years.map((y, i) => ({i, v: y[p.k] != null && p.floor != null ? Math.max(y[p.k], p.floor) : y[p.k], low: p.floor != null && y[p.k] < p.floor, end: y.end}));
   const vals = pts.filter(q => q.v != null).map(q => q.v);
   const draw = () => {
     const W = svg.clientWidth, H = svg.clientHeight;
@@ -163,15 +165,16 @@ function chart(svg, years, p) {
     pts.forEach(q => { if (q.v == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(q); });
     if (cur.length) segs.push(cur);
     s += segs.map(g => `<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${g.map(q => `${x(q.i)},${y(q.v)}`).join(' ')}"/>`).join('');
-    s += pts.filter(q => q.v != null).map(q => `<circle cx="${x(q.i)}" cy="${y(q.v)}" r="${q.i === years.length-1 ? 5.5 : 3.5}" fill="${p.bad(q.v) ? 'var(--red)' : 'var(--ink)'}" stroke="var(--bg)" stroke-width="1.5"><title>${fy(q.end)}: ${num(q.v, p.int?0:2)}</title></circle>`).join('');
+    s += pts.filter(q => q.v != null).map(q => `<circle cx="${x(q.i)}" cy="${y(q.v)}" r="${q.i === years.length-1 ? 5.5 : 3.5}" fill="${p.bad(q.v) ? 'var(--red)' : 'var(--ink)'}" stroke="var(--bg)" stroke-width="1.5"><title>${fy(q.end)}: ${q.low ? `below ${num(p.floor, 0)}` : num(q.v, p.int?0:2)}</title></circle>`).join('');
     svg.innerHTML = s;
   };
   const ro = new ResizeObserver(draw); ro.observe(svg); observers.push(ro);
 }
 
-function kpi(label, cur, prev, d, good) {
+function kpi(label, cur, prev, d, good, floor) {
   let delta = '';
-  if (cur != null && prev != null) {
+  if (floor != null && cur != null && cur < floor) return `<div class="kpi"><span>${label}</span><b>below ${num(floor, 0)}</b></div>`;
+  if (cur != null && prev != null && !(floor != null && prev < floor)) {
     const ch = cur - prev, better = good > 0 ? ch > 0 : ch < 0;
     delta = `<i style="color:${Math.abs(ch) < 1e-9 ? 'inherit' : better ? '#14562f' : '#8f1d1a'}">${ch > 0 ? '▲' : ch < 0 ? '▼' : '■'} ${num(Math.abs(ch), d)} vs prior</i>`;
   }
@@ -183,32 +186,33 @@ function show(c) {
   const form = esc(c.form || '10-K');
   observers.splice(0).forEach(o => o.disconnect());
   const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
+  const two = ys.filter(y => y.rev_other != null).map(y => `${fy(y.end)} (${money(y.rev)} and ${money(y.rev_other)})`);
   const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
-  const headline = reds ? `red flag${reds>1?'s':''} in the ${fy(last.end)} ${form}${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Clean on every screen.' : 'red flags, and nothing stood out either way.';
+  const headline = reds ? `red flag${reds>1?'s':''} from ${fy(last.end)} ${form} data${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Every finding is green.' : 'red flags, and nothing stood out either way.';
   const b = last.beneish, pio = last.piotroski;
   // SEC's XBRL data can lag a filer's newest annual report (IFRS filers since April 2026), or the company stopped filing.
   const stale = (new Date(DATA.built) - new Date(last.end)) / 864e5 > 500;
   $('#main').innerHTML = `
   <section class="band"><div class="wrap hero">
     <div class="slab">
-      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1>${stale ? `<p class="old">SEC's data for this company stops at ${fy(last.end)}. A newer annual report may be on EDGAR.</p>` : ''}</div>
+      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1><p class="old">A model flag, not an accusation, and not investment advice. Models misfire: read the company's filing before drawing any conclusion.</p>${stale ? `<p class="old">SEC's data for this company stops at ${fy(last.end)}. A newer annual report may be on EDGAR.</p>` : ''}</div>
       <div class="verdict"><span class="n">${reds}</span><p>${headline}</p></div>
-      <div class="kpis">${kpi('Beneish M', last.m, prev.m, 2, -1)}${kpi("Altman Z''", last.z, prev.z, 2, 1)}${kpi('Piotroski F', last.f, prev.f, 0, 1)}${kpi('Cash conversion', last.cash_conv, prev.cash_conv, 2, 1)}</div>
+      <div class="kpis">${kpi('Beneish M', last.m, prev.m, 2, -1)}${kpi("Altman Z''", last.z, prev.z, 2, 1, -100)}${kpi('Piotroski F', last.f, prev.f, 0, 1)}${kpi('Cash conversion', last.cash_conv, prev.cash_conv, 2, 1)}</div>
     </div>
     <div class="multi">${PANES.map((p, i) => `<div class="pane"><h3>${p.t}</h3><p>${p.d}</p><div class="fig"><svg id="pane${i}" role="img" aria-label="${p.t} by fiscal year"></svg></div></div>`).join('')}</div>
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap two">
     <div><h2>What the working paper says</h2>${c.flags.length ? `<ul class="flags">${c.flags.map(f => `<li>${TICK[f.level]}<div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p></div></li>`).join('')}</ul>` : '<p class="empty">No screen fired in either direction: every score sits in its middle band. Read the charts and the numbers below for the trend.</p>'}</div>
-    <div><h2>Beneish breakdown, ${fy(last.end)}</h2>${b ? `<div class="scroll"><table><thead><tr><th>Index</th><th>Value</th><th>Versus the study's companies</th></tr></thead><tbody>${Object.entries(BENEISH).map(([k, [man, non, label]]) => {
+    <div><h2>Beneish breakdown, ${fy(last.end)}</h2>${b ? `<div class="scroll"><table><thead><tr><th>Index</th><th>Value</th><th>Versus the study's firms</th></tr></thead><tbody>${Object.entries(BENEISH).map(([k, [man, non, label]]) => {
         const v = b.idx[k], lo = Math.min(v, non, man) - .1, hi = Math.max(v, non, man) + .1, at = t => ((t - lo) / (hi - lo) * 100).toFixed(1);
-        return `<tr><td><b>${k}</b><br><span class="note">${label}${b.imputed.includes(k) ? ' · not reported, set to 1' : ''}</span></td><td>${num(v, 3)}</td><td><div class="meter"><i class="non" style="left:${at(non)}%"></i><i class="man" style="left:${at(man)}%"></i><i class="you" style="left:${at(v)}%"></i></div></td></tr>`;
-      }).join('')}</tbody></table></div><div class="legend"><span><i style="background:var(--ink);border-radius:50%"></i>${esc(c.ticker)}</span><span><i style="background:var(--red)"></i>Manipulator average</span><span><i style="background:var(--green)"></i>Non-manipulator average</span></div>` : `<p class="empty">${c.financial ? 'Not computed for banks and insurers.' : 'Too few line items reported to compute the model.'}</p>`}</div>
+        return `<tr><td><b>${k}</b><br><span class="note">${label}${(b.mixed || []).includes(k) ? ' · tags differ between years, set to 1' : b.imputed.includes(k) ? ' · not reported, set to 1' : ''}</span></td><td>${num(v, 3)}</td><td><div class="meter"><i class="non" style="left:${at(non)}%"></i><i class="man" style="left:${at(man)}%"></i><i class="you" style="left:${at(v)}%"></i></div></td></tr>`;
+      }).join('')}</tbody></table></div><div class="legend"><span><i style="background:var(--ink);border-radius:50%"></i>${esc(c.ticker)}</span><span><i style="background:var(--red)"></i>Study average, flagged sample</span><span><i style="background:var(--green)"></i>Study average, comparison sample</span></div>` : `<p class="empty">${c.financial ? 'Not computed: the company reports no current assets and no cost of revenue.' : last.break ? esc(last.break) : last.m_why ? esc(last.m_why) : 'Too few line items reported to compute the model.'}</p>`}${last.pair_note ? `<p class="note">${esc(last.pair_note)}</p>` : ''}</div>
   </div></section>
-  ${pio ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>Piotroski checks: ${pio.f} of ${pio.of} passed</h2><div class="checks">${pio.checks.map(k => `<div class="check">${k.ok == null ? '<span class="tm" style="width:22px;text-align:center;color:var(--slate)">–</span>' : k.ok ? TICK.green : TICK.red}<span>${k.name}${k.ok == null ? ' <span class="note">(no data)</span>' : ''}</span></div>`).join('')}</div></div></section>` : ''}
+  ${pio ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>Piotroski checks: ${pio.f} of ${pio.of} passed</h2><div class="checks">${pio.checks.map(k => `<div class="check">${k.ok == null ? '<span class="tm" style="width:22px;text-align:center;color:var(--slate)">–</span>' : k.ok ? TICK.green : TICK.red}<span>${k.name}${k.ok == null ? ` <span class="note">(${k.mixed ? 'tags differ between years' : 'no data'})</span>` : ''}</span></div>`).join('')}</div></div></section>` : ''}
   <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
-    ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => pct(y.gm)], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => num(y.dio, 0)], ['Days payables', y => num(y.dpo, 0)], ['Total assets', y => money(y.ta)]]
+    ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => nm(y, 'gm', pct(y.gm))], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => nm(y, 'dio', num(y.dio, 0))], ['Days payables', y => nm(y, 'dpo', num(y.dpo, 0))], ['Total assets', y => money(y.ta)]]
       .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.</p></div></section>`;
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing also tags revenue under a second tag with a different figure for ${two.join(', ')}. This page uses the first figure of each pair. The second can be a part of revenue or another total, and ratios built on revenue would differ with it.` : ''}</p></div></section>`;
   PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
   document.title = `${c.ticker} · Tickmark`;
 }
