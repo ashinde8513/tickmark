@@ -162,6 +162,14 @@ class RevenueTotal(unittest.TestCase):
         rows = extract(facts)[0]
         self.assertEqual([(r["rev"], r["rev_other"]) for r in rows], [(7506587, None), (2872421, None)])
 
+    def test_revenue_rule_edges_a_mutation_run_found_untested(self):
+        pick = analyze._revenue
+        self.assertEqual(pick("e", [{"e": 500}, {"e": 500_000_000}], {}, []), (None, None))  # a million-times units slip
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, [(400, 600), (300, 600)]), (0, None))  # both tie: first listed
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 960}], {}, [(400, 560)]), (1, None))  # 4% off the arithmetic is no tie
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, []), (0, 900))  # 10% apart: the other figure is named
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 985}], {}, []), (0, None))  # inside 2%: one figure, no note
+
     def test_the_revenue_rule_always_names_a_listed_figure(self):
         # Whatever the filing tags, the rule returns a concept that has the year, or None for a units slip.
         import random
@@ -518,7 +526,7 @@ class Page(unittest.TestCase):
 
     def test_limits_are_stated_and_the_two_totals_note_is_wired(self):
         self.assertNotIn("Figures under review", self.page)  # the notice went out with the fix it stood in for
-        self.assertIn("Known limits:", self.page)
+        self.assertIn("<p>Known limits:", self.page)  # a plain paragraph: not hidden
         self.assertIn("ys.filter(y => y.rev_other != null)", self.page)  # every year with a second figure, not the last only
         self.assertIn("${two.length ? ` The filing also tags revenue under a second tag", self.page)
         self.assertNotIn("two revenue totals", self.page)  # the second figure can be a part, so it is never called a total
