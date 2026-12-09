@@ -4,18 +4,18 @@ Last updated: 2026-12-08
 
 ## Current status
 - Stdlib Python CLI + HTML report: Beneish M, Altman Z'', Piotroski F, cash conversion and accruals from SEC annual-report XBRL company facts (10-K, 20-F, 40-F; US GAAP and IFRS).
-- 55 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
+- 56 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
 - Hosted any-ticker site: `.github/workflows/publish.yml` runs nightly at 07:00 UTC, downloads SEC `companyfacts.zip`, runs `python -m tickmark.bulk`, deploys to GitHub Pages (build type: workflow): https://ashinde8513.github.io/tickmark/
 - First full build (2026-12-04): 4,790 companies / 5,807 tickers scored in 58 s, 220 MB RSS, 30 MB site. Skipped 2,175: under two 10-K years, IFRS foreign filers, funds. Refuses to publish under 3,000 companies.
 - SEC User-Agent comes from repo variable `TICKMARK_UA` (studio address, approved by Arya 2026-12-04).
 - Listed on resonance-ventures.com under "What we're building".
-- Revenue fix (2026-12-08): revenue is chosen per year by the filing's own arithmetic, and a year is not scored against the year before across a break. The same change removed the "figures under review" notice that `main` carried from c7f550c.
+- Revenue fix (2026-12-08): revenue is chosen per year by the filing's own arithmetic, and a year is not scored against the year before across a break. The same change removed the "figures under review" notice that `main` carried from c7f550c and put one narrower line in its place ("Some figures can be off": partial cost of revenue, restated years).
 
 ## Known limits
 - Beneish DEPI uses total D&A (cash-flow tag), not depreciation alone.
 - Per-year "latest filing wins" can pair an older comparative with a newer restatement for years before the latest pair.
 - XOM now maps to a newly registered holding-company CIK with under two 10-K years; it is skipped with a clear error.
-- Revenue, counted on the 2026-12-04 bulk file (README "Limits" has the full list): 560 non-financial companies show none in the latest year (none reported, a tag not read, or a period that is not a year); 68 pages name two revenue totals; a partial cost of revenue tag is not detected.
+- Revenue, counted on the 2026-12-04 bulk file (README "Limits" has the full list): 560 non-financial companies show none in the latest year (none reported, a tag not read, or a period that is not a year); 68 pages name a second revenue figure; a partial cost of revenue tag is not detected.
 - Not reviewed against the papers: the model constants. Not checked: the figures on tonight's SEC file, real Safari, a screen reader.
 
 ## Exact next step
@@ -30,9 +30,10 @@ Last updated: 2026-12-08
 ## Recent sessions
 <!-- SESSIONS:newest-first -->
 ### 2026-12-08 — Claude — Revenue fix
-- Fault: for 208 companies some year's revenue came from a partial tag, and 96 of 583 red M-scores rested on a prior-year base near zero (JinkoSolar showed 200.66 and 140.81).
-- `analyze.py`: revenue chosen per year in five steps (units slip, gross of excise, the filing's own arithmetic, parts under half, total-revenue tag first); two years compared on a line only when one tag gives both within 2%; no Beneish or Piotroski score across a break; a year with no revenue is not a break; impossible ratios show n/m. Page: neutral wording, reasons shown, a note when a filing tags two revenue totals, "Known limits" in the footer, the "figures under review" notice removed.
+- Fault: for 208 companies some year's revenue came from a partial tag, and 96 of 583 red M-scores were carried by one index (JinkoSolar showed 200.66 and 140.81).
+- `analyze.py`: revenue chosen per year in five steps (units slip, gross of excise, the filing's own arithmetic, parts under half, total-revenue tag first); two years compared on a line only when one tag gives both within 2%; no Beneish or Piotroski score across a break; a year with no revenue is not a break; impossible ratios show n/m. Page: neutral wording, reasons shown, a note when a filing tags a second revenue figure, "Known limits" in the footer, the "figures under review" notice replaced by one line on the two faults a page cannot show.
 - Measured on the 2026-12-04 bulk file, old rules against new, 5,977 companies: red Beneish findings 583 to 412; latest M-scores above 10 in size 131 to 1; 149 pages lose red or amber findings that rested on a comparison across a break; latest-year revenue changes for 280 companies; 62 page levels change (59 less severe, 3 more).
+- Independent re-review (code, 36 mutants, 54 real companies; no full-file recount): publish after two text fixes, both made here. The note no longer calls the second revenue figure a total (Berkshire Hathaway and Pfizer tag contract revenue, a part). Chevron is worse than before the fix: its total-revenue tag includes other income ($189.0B against sales of $184.4B), and the page names both. Ten of 36 mutants survive, most of them page text that only a browser run would catch.
 - A first version of the excise step dropped both of two equal revenue tags beside a small tagged excise, and 13 companies (Casey's, Helmerich & Payne) fell off the build. The full-data comparison caught it; fixed with two tests.
 ### 2026-12-04 — Claude — IFRS and foreign filers
 - `analyze.py`: `IFRS` tag map, 20-F/40-F accepted, one reporting currency per company, newest taxonomy wins, cash conversion blank near break-even, liabilities = assets - equity fallback. Page shows currency and form. Coverage 4,790 -> about 5,980 companies. Publish guards tightened (4,000 companies minimum, 300 IFRS minimum, 30% skip maximum).

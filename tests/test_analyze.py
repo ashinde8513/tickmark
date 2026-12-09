@@ -519,8 +519,17 @@ class Page(unittest.TestCase):
     def test_limits_are_stated_and_the_two_totals_note_is_wired(self):
         self.assertNotIn("Figures under review", self.page)  # the notice went out with the fix it stood in for
         self.assertIn("Known limits:", self.page)
-        self.assertIn("y.rev_other != null", self.page)
-        self.assertIn("tags two revenue totals", self.page)
+        self.assertIn("ys.filter(y => y.rev_other != null)", self.page)  # every year with a second figure, not the last only
+        self.assertIn("${two.length ? ` The filing also tags revenue under a second tag", self.page)
+        self.assertNotIn("two revenue totals", self.page)  # the second figure can be a part, so it is never called a total
+
+    def test_a_line_at_the_top_names_the_wrong_figures_the_page_cannot_flag(self):
+        tag = re.search(r'<body>\s*<div role="note"([^>]*)>(.*?)</div></div>', self.page, re.S)
+        self.assertIsNotNone(tag)
+        self.assertNotRegex(tag.group(1), r"hidden|display\s*:\s*none|visibility")
+        self.assertIn("Some figures can be off.", tag.group(2))
+        self.assertIn("only part of the costs", tag.group(2))
+        self.assertIn("restated", tag.group(2))
 
     def test_disclaimer_is_visible_beside_the_results(self):
         html = render([{"name": "x", "flags": [], "years": []}])
