@@ -187,6 +187,8 @@ function show(c) {
   observers.splice(0).forEach(o => o.disconnect());
   const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
   const two = ys.filter(y => y.rev_other != null).map(y => `${fy(y.end)} (${money(y.rev)} and ${money(y.rev_other)})`);
+  const why = {totals: "it does not tie to the filing's own totals and the figure used does", years: "it moved more than ten times against the nearest year the two tags agreed, and the figure used did not", both: "it does not tie to the filing's own totals, and it moved more than ten times against the nearest year the two tags agreed"};
+  const aside = ys.filter(y => y.rev_aside != null).map(y => `${fy(y.end)} (${money(y.rev)} used, ${money(y.rev_aside[0])} set aside: ${why[y.rev_aside[1]]})`);
   const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
   const headline = reds ? `red flag${reds>1?'s':''} from ${fy(last.end)} ${form} data${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Every finding is green.' : 'red flags, and nothing stood out either way.';
   const b = last.beneish, pio = last.piotroski;
@@ -212,7 +214,7 @@ function show(c) {
   <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
     ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => nm(y, 'gm', pct(y.gm))], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => nm(y, 'dio', num(y.dio, 0))], ['Days payables', y => nm(y, 'dpo', num(y.dpo, 0))], ['Total assets', y => money(y.ta)]]
       .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing also tags revenue under a second tag with a different figure for ${two.join(', ')}. This page uses the first figure of each pair. The second can be a part of revenue or another total, and ratios built on revenue would differ with it.` : ''}</p></div></section>`;
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing also tags revenue under a second tag with a different figure for ${two.join(', ')}. This page uses the first figure of each pair. The second can be a part of revenue or another total, and ratios built on revenue would differ with it.` : ''}${aside.length ? ` The filing also tags revenue under two tags 1,000 or 1,000,000 times apart for ${aside.join('; ')}.` : ''}</p></div></section>`;
   PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
   document.title = `${c.ticker} · Tickmark`;
 }

@@ -80,7 +80,7 @@ class RevenueTotal(unittest.TestCase):
         rows = extract(facts)[0]
         self.assertEqual([r["rev"] for r in rows], [28700, None, 1003133])
         self.assertTrue(rows[1]["slip"])
-        self.assertIn("units error", metrics([dict(row(**BASE), end="2022-12-31"), dict(row(**BASE), end="2023-12-31", slip=True)])[1]["break"])
+        self.assertIn("does not settle which to use", metrics([dict(row(**BASE), end="2022-12-31"), dict(row(**BASE), end="2023-12-31", slip=True)])[1]["break"])
 
     def test_gross_revenue_is_the_total_when_no_excise_explains_it(self):
         # Aemetis pattern: contract revenue excluding taxes tags one segment; the gross figure is the total.
@@ -162,13 +162,166 @@ class RevenueTotal(unittest.TestCase):
         rows = extract(facts)[0]
         self.assertEqual([(r["rev"], r["rev_other"]) for r in rows], [(7506587, None), (2872421, None)])
 
+    def test_the_arithmetic_through_pretax_income_names_the_total(self):
+        # Ares Management pattern: no operating income tag; revenue less operating expenses plus nonoperating income is
+        # the tagged pre-tax income, to the dollar, for contract revenue and not for "Revenues".
+        usd = lambda pairs: {"units": {"USD": [fact(v, f"{y}-12-31", f"{y + 1}-02-01", f"{y}-01-01") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "Revenues": usd([(2024, 3690668000), (2025, 4755618000)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2024, 3884781000), (2025, 5601482000)]),
+            "OperatingExpenses": usd([(2024, 2938691000), (2025, 4708766000)]),
+            "NonoperatingIncomeExpense": usd([(2024, 329262000), (2025, 394177000)]),
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest":
+                usd([(2024, 1275352000), (2025, 1286893000)])}}}
+        rows = extract(facts)[0]
+        self.assertEqual([(r["rev"], r["rev_other"]) for r in rows], [(3884781000, None), (5601482000, None)])
+        # Every tagged total-costs line is tried, not only the first.
+        facts["facts"]["us-gaap"]["CostsAndExpenses"] = usd([(2024, 1000), (2025, 1000)])
+        self.assertEqual([r["rev"] for r in extract(facts)[0]], [3884781000, 5601482000])
+        pick = analyze._revenue
+        # A tie through gross profit or operating income counts within 0.5%, here 0.08%.
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 1200}], {}, [(1000, 199)]), (1, None, None))
+        # A tie through gross profit or operating income still wins over one through pre-tax income, whatever the order.
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 1200}], {}, [(600, 400)], None, [(900, 300)]), (0, None, None))
+        self.assertEqual(pick("e", [{"e": 1200}, {"e": 1000}], {}, [(600, 400)], None, [(900, 300)]), (1, None, None))
+        # The chain counts within 0.05% (Bimini Capital: $739 on $16.9M, operating expenses tagged to the thousand)...
+        self.assertEqual(pick("e", [{"e": 23703663}, {"e": 16891344}], {}, [], None, [(12603000, 4287605)]), (1, None, None))
+        # ...and not at 0.2% (Con Edison 2023: $29M on $14.5B), so the usual order decides.
+        self.assertEqual(pick("e", [{"e": 14663}, {"e": 14476}], {}, [], None, [(12332, 2173)]), (0, None, None))
+        self.assertEqual(pick("e", [{"e": 10000}, {"e": 9000}], {}, [], None, [(8000, 991)]), (0, 9000, None))  # 0.1% off
+        # Step 1 still reads only the gross-profit and operating-income ties: the chain settles no pair 1,000 times apart.
+        self.assertEqual(pick("e", [{"e": 13}, {"e": 13_000}], {}, [], None, [(8_000, 5_000)]), (None, None, None))
+        # Nor does the rounding rule reach step 1: a tie it sets aside still settles the pair.
+        self.assertEqual(pick("e", [{"e": 13}, {"e": 13_000}], {}, [(8_000, 5_000)], [], ()), (1, None, (13, "totals")))
+
+    def test_a_tie_rounded_far_more_coarsely_than_the_income_statement_is_not_the_total(self):
+        # Mitsubishi UFJ pattern: net revenue, operating expenses and operating income tie, but all three are rounded to
+        # 0.1 billion yen (8 trailing zeros) while pre-tax and net income are tagged to the million (6), and the
+        # operating income does not lead to the pre-tax income.
+        jpy = lambda v: {"units": {"JPY": [fact(v, "2026-03-31", "2026-07-06", "2025-04-01", "20-F")]}}
+        tags = {"Revenues": 11867264000000, "RevenuesNetOfInterestExpense": 5991300000000,
+                "RevenueFromContractWithCustomerIncludingAssessedTax": 2422269000000,
+                "OperatingExpenses": 3625900000000, "OperatingIncomeLoss": 2365400000000,
+                "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest": 2509495000000,
+                "NetIncomeLoss": 1729359000000, "NetCashProvidedByUsedInOperatingActivities": -3366465000000}
+        read = lambda t: [(r["rev"], r["rev_other"]) for r in extract({"facts": {"us-gaap": {c: jpy(v) for c, v in t.items()}}})[0]]
+        self.assertEqual(read(tags), [(11867264000000, 5991300000000)])
+        # Rounded like the income statement, the same tie decides.
+        self.assertEqual(read(dict(tags, IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest=2500000000000,
+                                   NetIncomeLoss=1700000000000)), [(5991300000000, None)])
+        # Nothing to judge the rounding by: the tie decides.
+        self.assertEqual(read({c: v for c, v in tags.items() if not c.startswith(("Income", "Net"))}), [(5991300000000, None)])
+        pre, ni, cfo = ("IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                        "NetIncomeLoss", "NetCashProvidedByUsedInOperatingActivities")
+        level = lambda a, b, c: read({**{k: v for k, v in tags.items() if k not in (pre, ni, cfo)},
+                                      **{k: v for k, v in ((pre, a), (ni, b), (cfo, c)) if v is not None}})
+        gross, net = [(11867264000000, 5991300000000)], [(5991300000000, None)]
+        self.assertEqual(level(2509490000000, 1729350000000, 3366460000000), net)  # year rounded to 7: one zero more counts
+        self.assertEqual(level(2509495000000, 1729359000000, 3000000000000), gross)  # the middle of three, not the coarsest
+        self.assertEqual(level(2509000000000, 1729359000000, 3366465000000), gross)  # cash flow counts in the middle
+        self.assertEqual(level(2509000000000, 1729359000000, None), net)  # the coarser of two
+        self.assertEqual(level(2509000000000, 0, 3366465000000), net)  # a figure of 0 is left out
+        # Only the cost and the profit both coarse set a tie aside: a profit to the million keeps it.
+        self.assertEqual(read(dict(tags, OperatingIncomeLoss=2365412000000)), net)
+        nan, inf = float("nan"), float("inf")
+        self.assertEqual([analyze._zeros(x) for x in (5991300000000, -1200, 0, 13.6, 10.5, 7, nan, inf, -inf)], [8, 2, 0, 0, 0, 0, 0, 0, 0])
+
     def test_revenue_rule_edges_a_mutation_run_found_untested(self):
         pick = analyze._revenue
-        self.assertEqual(pick("e", [{"e": 500}, {"e": 500_000_000}], {}, []), (None, None))  # a million-times units slip
-        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, [(400, 600), (300, 600)]), (0, None))  # both tie: first listed
-        self.assertEqual(pick("e", [{"e": 1000}, {"e": 960}], {}, [(400, 560)]), (1, None))  # 4% off the arithmetic is no tie
-        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, []), (0, 900))  # 10% apart: the other figure is named
-        self.assertEqual(pick("e", [{"e": 1000}, {"e": 985}], {}, []), (0, None))  # inside 2%: one figure, no note
+        self.assertEqual(pick("e", [{"e": 500}, {"e": 500_000_000}], {}, []), (None, None, None))  # a million times apart, nothing settles it
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, [(400, 600), (300, 600)]), (0, None, None))  # both tie: first listed
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 960}], {}, [(400, 560)]), (1, None, None))  # 4% off the arithmetic is no tie
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 900}], {}, []), (0, 900, None))  # 10% apart: the other figure is named
+        self.assertEqual(pick("e", [{"e": 1000}, {"e": 985}], {}, []), (0, None, None))  # inside 2%: one figure, no note
+
+    def test_two_tags_1000_times_apart_are_settled_only_by_the_filings_own_data(self):
+        pick, y = analyze._revenue, "2025-12-31"
+        # Tigo Energy pattern: only the smaller figure ties to cost of revenue plus gross profit; the larger is set aside.
+        self.assertEqual(pick(y, [{y: 103_536}, {y: 103_536_000}], {}, [(59_200, 44_336)]), (0, None, (103_536_000, "totals")))
+        self.assertEqual(pick(y, [{y: 103_536}, {y: 103_536_000}], {}, [(59_200, 44_100)])[0], 0)  # 0.23% off still ties
+        self.assertEqual(pick(y, [{y: 1_000}, {y: 1_000_000}], {}, [(600, 395)])[0], 0)  # exactly 0.5% off still ties
+        self.assertEqual(pick(y, [{y: 1_000}, {y: 1_000_000}], {}, [(600, 380)]), (None, None, None))  # 2% off: no tie
+        # The larger figure can be the one that ties.
+        self.assertEqual(pick(y, [{y: 13}, {y: 13_000}], {}, [(8_000, 5_000)]), (1, None, (13, "totals")))
+        # Both figures tie to some tagged identity: the arithmetic does not settle it, and nothing else does.
+        self.assertEqual(pick(y, [{y: 1_000}, {y: 1_000_000}], {}, [(600, 400), (999_000, 1_000)]), (None, None, None))
+        # Two tags 1% off 1,000 times apart are not a pair: the smaller is a part of the larger (step 4).
+        self.assertEqual(pick(y, [{y: 1_000}, {y: 1_010_000}], {}, []), (1, None, None))
+        # FinVolution pattern: the two tags agreed in 2022; since then one moved 1,000 times and the other under ten.
+        finv = [{"2022-12-31": 11_134, y: 13.6}, {"2022-12-31": 11_134, y: 13_569}]
+        self.assertEqual(pick(y, finv, {}, []), (1, None, (13.6, "years")))
+        self.assertEqual(pick(y, finv, {}, [(10_000, 3_569)]), (1, None, (13.6, "both")))  # the two tests agree
+        self.assertEqual(pick(y, finv, {}, [(10, 3.6)]), (None, None, None))  # they disagree
+        self.assertEqual(pick(y, finv, {}, [(10, 3.6), (10_000, 3_569)]), (None, None, None))  # both tie: no history verdict wins
+        # "Agree" means within 2%: 1% apart counts, 7.8% apart does not.
+        self.assertEqual(pick(y, [finv[0], {"2022-12-31": 11_245, y: 13_569}], {}, [])[0], 1)
+        self.assertEqual(pick(y, [finv[0], {"2022-12-31": 12_000, y: 13_569}], {}, []), (None, None, None))
+        # "Moved" means more than ten times: exactly ten, or five, is in line; 50 and 50,000 times both moved.
+        moved = lambda v: pick(y, [{"2022-12-31": 100, y: v}, {"2022-12-31": 100, y: v * 1_000}], {}, [])
+        self.assertEqual((moved(1_000), moved(500), moved(5_000)), ((0, None, (1_000_000, "years")), (0, None, (500_000, "years")),
+                                                                    (None, None, None)))
+        self.assertEqual(pick(y, [{"2022-12-31": 500, y: 13.6}, {"2022-12-31": 500, y: 13_600}], {}, []), (None, None, None))
+        # The tags never agreed and nothing ties: no revenue.
+        self.assertEqual(pick(y, [{"2024-12-31": 40, y: 13}, {"2024-12-31": 90_000, y: 13_000}], {}, []), (None, None, None))
+        # The nearest year the tags agreed decides: 2024 says the second tag moved; 2015 alone would settle nothing.
+        near = [{"2015-12-31": 1, "2024-12-31": 100, y: 100}, {"2015-12-31": 1, "2024-12-31": 100, y: 100_000}]
+        self.assertEqual(pick(y, near, {}, [])[0], 0)
+        # Two agreeing years the same number of days away: the earlier one decides.
+        e = "2023-06-30"
+        even = [{"2022-06-30": 100, e: 100, "2024-06-29": 1}, {"2022-06-30": 100, e: 100_000, "2024-06-29": 1}]
+        self.assertEqual(pick(e, even, {}, [])[0], 0)
+        # One figure set aside against two tags that agree with each other; the usual order then picks the first of those.
+        self.assertEqual(pick(y, [finv[0], finv[1], finv[1]], {}, []), (1, None, (13.6, "years")))
+        # Each pair needs its own evidence: a third tag with no history and no tie leaves the year without revenue.
+        self.assertEqual(pick(y, [finv[0], {y: 13_569}, finv[1]], {}, []), (None, None, None))
+        # Verdicts that clash across pairs: the first tag is set aside against the second, the second against the third,
+        # yet the first and third report the same figure. No revenue.
+        clash = [{"2024-12-31": 1_000, y: 1}, {"2023-12-31": 5, "2024-12-31": 1_000, y: 1_000}, {"2023-12-31": 5, y: 1}]
+        self.assertEqual(pick(y, clash, {}, []), (None, None, None))
+
+    def test_the_balance_sheet_checks_a_figure_only_the_tie_kept(self):
+        pick, y = analyze._revenue, "2025-12-31"
+        # A whole income statement tagged 1,000 times small: revenue 5,900, cost 3,500 and gross profit 2,400 tie to each
+        # other, beside a contract-revenue tag of 5.9M and total assets of 10M. The tie alone cannot keep 5,900.
+        whole = lambda assets: pick(y, [{y: 5_900}, {y: 5_900_000}], {}, [(3_500, 2_400)], assets=assets)
+        self.assertEqual(whole(10_000_000), (None, None, None))
+        self.assertEqual(whole(1_000_000), (0, None, (5_900_000, "totals")))  # 5,900 is 0.0059 of assets: in scale
+        self.assertEqual(whole(None), (0, None, (5_900_000, "totals")))  # no total assets: nothing to check against
+        self.assertEqual(whole(0), (0, None, (5_900_000, "totals")))  # nor zero
+        # The mirror: tagged 1,000 times large, 5.9B against total assets of 10M.
+        big = pick(y, [{y: 5_900_000_000}, {y: 5_900_000}], {}, [(3_500_000_000, 2_400_000_000)], assets=10_000_000)
+        self.assertEqual(big, (None, None, None))
+        # Both figures out of scale: the check says nothing, and the tie decides.
+        self.assertEqual(whole(10_000_000_000_000)[0], 0)
+        # The history test is not checked against the balance sheet: it compares each tag with itself.
+        hist = [{"2022-12-31": 5_000, y: 5_900}, {"2022-12-31": 5_000, y: 5_900_000}]
+        self.assertEqual(pick(y, hist, {}, [], assets=10_000_000), (0, None, (5_900_000, "years")))
+        # The edges of "in scale" are inside it: exactly 100 times total assets, and exactly 0.001 of them, are kept.
+        edge = pick(y, [{y: 1_000_000_000}, {y: 1_000_000}], {}, [(600_000_000, 400_000_000)], assets=10_000_000)
+        self.assertEqual(edge, (0, None, (1_000_000, "totals")))
+        edge = pick(y, [{y: 10_000}, {y: 10_000_000}], {}, [(6_000, 4_000)], assets=10_000_000)
+        self.assertEqual(edge, (0, None, (10_000_000, "totals")))
+        # Two tags agree in a year only within 2%: 3% apart in 2022 is no year to compare with, so nothing is settled.
+        near = [{"2022-12-31": 5_000, y: 5_900}, {"2022-12-31": 5_150, y: 5_900_000}]
+        self.assertEqual(pick(y, near, {}, []), (None, None, None))
+
+    def test_a_settled_pair_gives_the_year_revenue_and_the_page_names_the_figure_set_aside(self):
+        usd = lambda pairs: {"units": {"CNY": [fact(v, f"{y}-12-31", f"{y + 1}-04-01", f"{y}-01-01", "20-F") for y, v in pairs]}}
+        facts = {"facts": {"us-gaap": {
+            "Revenues": usd([(2022, 11134203), (2023, 12547), (2024, 13066)]),
+            "RevenueFromContractWithCustomerExcludingAssessedTax": usd([(2022, 11134203), (2023, 12547445), (2024, 13065824)])}}}
+        rows = extract(facts)[0]
+        self.assertEqual([(r["rev"], r["slip"], r["mixed"], r["rev_aside"]) for r in rows],
+                         [(11134203, False, [], None), (12547445, False, [], (12547, "years")), (13065824, False, [], (13066, "years"))])
+        years = metrics([dict(row(**BASE), end="2024-12-31"), dict(row(**BASE), end="2025-12-31", rev_aside=(100_000, "years"))])
+        self.assertEqual([y.get("rev_aside") for y in years], [None, (100_000, "years")])
+        # extract() passes the year's total assets: a whole income statement 1,000 times small leaves no revenue.
+        usd = lambda v: {"units": {"USD": [fact(v, "2025-12-31", "2026-02-01", "2025-01-01")]}}
+        whole = {"Revenues": usd(5_900), "RevenueFromContractWithCustomerExcludingAssessedTax": usd(5_900_000),
+                 "CostOfRevenue": usd(3_500), "GrossProfit": usd(2_400)}
+        read = lambda t: [(r["rev"], r["slip"]) for r in extract({"facts": {"us-gaap": t}})[0]]
+        self.assertEqual(read(whole), [(5_900, False)])
+        self.assertEqual(read(dict(whole, Assets={"units": {"USD": [fact(10_000_000, "2025-12-31", "2026-02-01")]}})), [(None, True)])
 
     def test_the_revenue_rule_always_names_a_listed_figure(self):
         # Whatever the filing tags, the rule returns a concept that has the year, or None for a units slip.
@@ -180,7 +333,7 @@ class RevenueTotal(unittest.TestCase):
                                        for _ in range(rnd.randint(1, 4)))]
             excise = rnd.choice([{}, {"e": 0}, {"e": 7}, {"e": base * .004}, {"e": base * .05}, {"e": -base * .05}, {"e": base}])
             ties = [(rnd.choice([0, base * .6]), rnd.choice([base * .4, 0, -1]))] * rnd.randint(0, 1)
-            i, other = analyze._revenue("e", maps, excise, ties)
+            i, other, aside = analyze._revenue("e", maps, excise, ties)
             self.assertTrue(i is None and other is None or 0 <= i < len(maps), (maps, excise, ties))
 
     def test_one_tag_for_both_years_when_the_other_runs_apart(self):
@@ -530,6 +683,10 @@ class Page(unittest.TestCase):
         self.assertIn("ys.filter(y => y.rev_other != null)", self.page)  # every year with a second figure, not the last only
         self.assertIn("${two.length ? ` The filing also tags revenue under a second tag", self.page)
         self.assertNotIn("two revenue totals", self.page)  # the second figure can be a part, so it is never called a total
+        # A figure set aside in step 1 is named with the test that set it aside, for every year it happens.
+        self.assertIn("ys.filter(y => y.rev_aside != null)", self.page)
+        self.assertIn("${aside.length ? ` The filing also tags revenue under two tags 1,000 or 1,000,000 times apart", self.page)
+        self.assertEqual(set(re.findall(r"(totals|years|both): \"", self.page)), {"totals", "years", "both"})
 
     def test_a_line_at_the_top_names_the_wrong_figures_the_page_cannot_flag(self):
         tag = re.search(r'<body>\s*<div role="note"([^>]*)>(.*?)</div></div>', self.page, re.S)
