@@ -1,6 +1,6 @@
 # PROJECT STATE — tickmark
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Current status
 - Stdlib Python CLI + HTML report: Beneish M, Altman Z'', Piotroski F, cash conversion and accruals from SEC annual-report XBRL company facts (10-K, 20-F, 40-F; US GAAP and IFRS).
@@ -19,7 +19,6 @@ Last updated: 2026-12-08
 - Not reviewed against the papers: the model constants. Not checked: the figures on tonight's SEC file, real Safari, a screen reader.
 
 ## Exact next step
-- After the revenue fix is on `main`: watch the next nightly `publish` run (`gh run list -R ashinde8513/tickmark -w publish`) and read the live JinkoSolar page. Its M-scores should be -1.25 (FY2022) and -0.75 (FY2025), not 200.66 and 140.81. Recount the README "Limits" figures on that build: they come from the 2026-12-04 bulk file.
 - Next build, local branch `feat/screener-foreign-altman`: a page per company, search, rankings. Merge this fix into it first and show the two-totals note on its static company pages.
 - Candidates after that: read `RevenueFromSaleOfGoods` and `RevenueAndOperatingIncome` under IFRS (Novartis, Sanofi, argenx show no revenue today); pick the cost of revenue tag by the same arithmetic test as revenue.
 - Check the nightly run's log once a week: `gh run list -R ashinde8513/tickmark -w publish`.
@@ -29,6 +28,12 @@ Last updated: 2026-12-08
 
 ## Recent sessions
 <!-- SESSIONS:newest-first -->
+### 2026-12-09 — Claude — Revenue fix published
+- The revenue fix is on `main` as 7f4b585 (pull request 4, "Fix revenue read from the wrong tag and scores across a revenue break"). The `publish` run it started, 48247198099, succeeded: 5,974 companies scored, 571 of them on IFRS.
+- Recount on SEC's bulk file of 2026-12-09, old rules against new, 5,977 companies: the five figures measured on the 2026-12-04 file came out the same (583 to 412, 131 to 1, 149 pages, 280 companies, 62 levels). The 280 counts a latest-year revenue change of more than 0.5% or a figure that appears or disappears. An exact comparison gives 308. The README "Limits" counts (309, 560, 32, 68, 141) are unchanged too.
+- Ten companies' latest revenue falls by more than 2% under the new rules. Each traces to the excise step, the arithmetic step or the tag order, and most were not checked against the filing. Two companies lose their latest-year revenue to the units-slip step.
+- Live pages read in the Chromium and WebKit engines after the run: the one-line note sits at the top, JinkoSolar shows -1.25 (FY2022) and -0.75 (FY2025), American Tower shows $10.6B, Chevron names its second figure and Casey's has a page. The data files for those four companies are byte-identical to a local build of the same SEC file.
+
 ### 2026-12-08 — Claude — Revenue fix
 - Fault: for 208 companies some year's revenue came from a partial tag, and 96 of 583 red M-scores were carried by one index (JinkoSolar showed 200.66 and 140.81).
 - `analyze.py`: revenue chosen per year in five steps (units slip, gross of excise, the filing's own arithmetic, parts under half, total-revenue tag first); two years compared on a line only when one tag gives both within 2%; no Beneish or Piotroski score across a break; a year with no revenue is not a break; impossible ratios show n/m. Page: neutral wording, reasons shown, a note when a filing tags a second revenue figure, "Known limits" in the footer, the "figures under review" notice replaced by one line on the two faults a page cannot show.
@@ -38,6 +43,3 @@ Last updated: 2026-12-08
 ### 2026-12-04 — Claude — IFRS and foreign filers
 - `analyze.py`: `IFRS` tag map, 20-F/40-F accepted, one reporting currency per company, newest taxonomy wins, cash conversion blank near break-even, liabilities = assets - equity fallback. Page shows currency and form. Coverage 4,790 -> about 5,980 companies. Publish guards tightened (4,000 companies minimum, 300 IFRS minimum, 30% skip maximum).
 - Review fixes: reporting currency = unit of the newest annual fact (handles a currency change), form = newest filing's form, a taxonomy needs two years to win, IFRS line items lock one tag, cash conversion blank above 10x, "older data" note on the page.
-### 2026-12-04 — Claude — Initial build, then the hosted any-ticker version
-- Built engine, report, tests; independent review fixes applied; public repo + Pages demo.
-- Added `tickmark/bulk.py`, nightly Pages workflow (actions pinned to SHAs), remote mode in the page (index search, on-demand fetch, skeleton, race guard), growth caveat on Beneish flags; removed static `docs/` demo. 14 tests + JS syntax check in CI.
