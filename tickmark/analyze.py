@@ -40,10 +40,11 @@ ITEMS = {
     "eq_all": ("instant", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], MONEY),
     "le": ("instant", ["LiabilitiesAndStockholdersEquity"], MONEY),
     "re": ("instant", ["RetainedEarningsAccumulatedDeficit"], MONEY),
-    # The next three are read only to tell which revenue concept the income statement totals (see _revenue).
+    # The next four are read only to tell which revenue concept the income statement totals (see _revenue).
     "excise": ("flow", ["ExciseAndSalesTaxes"], MONEY),
     "gp": ("flow", ["GrossProfit"], MONEY),
     "costs": ("flow", ["CostsAndExpenses", "OperatingExpenses", "OperatingCostsAndExpenses", "BenefitsLossesAndExpenses"], MONEY),
+    "nonop": ("flow", ["NonoperatingIncomeExpense"], MONEY),
 }
 
 # The same line items in the IFRS taxonomy (ifrs-full), used by most foreign filers on 20-F and 40-F.
@@ -78,6 +79,7 @@ IFRS = {
     "excise": [],
     "gp": ["GrossProfit"],
     "costs": [],
+    "nonop": [],
 }
 
 # Beneish (1999) sample means: the study's flagged sample vs its comparison sample.
@@ -157,41 +159,100 @@ def _one(maps, keep):
     return max(maps, key=lambda m: sum(e in m for e in keep), default={})
 
 
-def _revenue(end, maps, excise, ties):
-    """-> (index of the concept that gives one year's revenue, the other total the filing tags or None).
+def _zeros(x):
+    """Trailing zeros of a whole figure: 5,991,300,000,000 has 8. Zero, fractions, NaN and infinity count as none."""
+    s = str(abs(int(x))) if x and x % 1 == 0 else "1"
+    return len(s) - len(s.rstrip("0"))
+
+
+def _revenue(end, maps, excise, ties, sure=None, chain=(), assets=None):
+    """-> (index of the concept that gives one year's revenue, the other total the filing tags or None,
+    (the figure step 1 set aside, "totals", "years" or "both" for the test that set it aside) or None).
     Several listed concepts can report the same year, and they are not always the same figure. In order:
-    1. Two that differ by exactly 1,000 or 1,000,000 times are a units slip, and nothing says which side is right
-       (FinVolution's slip is the small figure, SS Innovations' the large one): no revenue, index None.
+    1. Two that differ by exactly 1,000 or 1,000,000 times (within 0.5%) form a pair, and each pair is tested on its own:
+       a. Totals: when exactly one of the two ties to the arithmetic of step 3, the other is set aside (Tigo Energy:
+          the smaller figure ties to cost of revenue plus gross profit). When this test alone decides, it must not keep
+          a figure under 0.001 of the year's total assets, or over 100 times them, beside one inside that range: a whole
+          income statement tagged 1,000 times apart from the balance sheet ties to itself.
+       b. Years: take the nearest other year, earlier or later (the earlier of two as near), where the two tags agree
+          within 2%. When exactly one of them moved more than ten times against its own figure for that year, it is set
+          aside (FinVolution: `Revenues` equals contract revenue in 2022 and reads 1,000 times smaller from 2023).
+       Each pair needs exactly one figure set aside, by one test or by both. When neither test names one, when they
+       name different ones, or when both figures of a pair are set aside by other pairs, the year has no revenue,
+       index None. On SEC's file of 2026-12-09 this settles all 10 such company-years (4 companies): totals alone 5,
+       years alone 3, both 2; the balance-sheet check changes none of them.
     2. A concept gross of excise taxes is dropped when the filing tags the excise and the concept less the excise equals
        another listed one (Philip Morris; Molson Coors, whose gross figure sits under the "excluding tax" tag).
     3. The one the filing's own arithmetic ties to is the total: revenue less a listed cost of revenue is the tagged
        gross profit, or revenue less the tagged total costs is the tagged operating income (JinkoSolar, NetApp, Hasbro,
-       Williams, whose contract revenue runs a third above its total).
+       Williams, whose contract revenue runs a third above its total). Such a tie does not count when its cost and its
+       profit are both rounded at least 100 times more coarsely than the year's level (sure): the middle of net income,
+       pre-tax income and operating cash flow in trailing zeros, the coarser of two, figures of 0 left out. Mitsubishi
+       UFJ tags a net revenue, costs and operating income rounded to 0.1 billion yen, beside a pre-tax income to the
+       million that its operating income does not lead to. When no tie counts, the total is the one where revenue less
+       the tagged total costs plus the tagged nonoperating income is the tagged pre-tax income (chain), within 0.05%
+       (Ares Management tags no operating income). Step 1 reads only the ties, not these two changes. On SEC's file of
+       2026-12-09 the rounding test sets a tie aside in 151 company-years (65 on the ticker list); most are the filer's
+       own income statement and change nothing. It changes the figure in 13: Mitsubishi UFJ 12, and ONE 4 ART 2013 (no
+       ticker), whose figure falls from 15,000 to 8,000. It misses Mitsubishi UFJ's year to March 2020, where pre-tax income
+       and cash flow happen to end in 7 and 8 zeros. The chain changes the figure in 16 company-years on the ticker list
+       (5 companies), 23 in the whole file.
     4. Failing that, a concept under half of the largest is a part, not the total (ADM's contract revenue is $25B of
        $80B). Where both figures could be tested against step 3, the largest was the total in 41 of 45 such years.
     5. Of the rest, the first in the listed order, total-revenue concepts before contract revenue. Taking the largest
        instead switches tags from year to year where contract revenue runs a little above or below the total
        (utilities, miners, energy), and it agreed with step 3 less often.
     When step 5 decides and another concept left after step 4 differs by more than 2%, that figure is returned too, so
-    the page can say the filing tags two totals: between half and 98% of the largest, the tests against step 3 split."""
+    the page can say the filing tags two totals: between half and 98% of the largest, the tests against step 3 split.
+    The figure step 1 set aside is returned too, so the page can name it and the test that set it aside."""
     got = {i: m[end] for i, m in enumerate(maps) if end in m}
-    if any(w and abs(v / w / k - 1) < .005 for v in got.values() for w in got.values() for k in (1e3, 1e6)):
-        return None, None
+    tie = lambda v: any(abs(v - less - left) <= .005 * abs(v) for less, left in ties)
+    # Revenue under 0.001 of total assets or over 100 times them is on another scale than the balance sheet.
+    off = lambda v: bool(assets) and not .001 <= v / assets <= 100
+    drop, why, pairs = set(), set(), [(i, j) for i, v in got.items() for j, w in got.items()
+                          if w and any(abs(v / w / k - 1) < .005 for k in (1e3, 1e6))]
+    for i, j in pairs:
+        tied = {x for x, y in ((i, j), (j, i)) if tie(got[y])}  # the side that does not tie is set aside
+        agree = [e for e in maps[i] if e in maps[j] and maps[i][e] and abs(maps[j][e] / maps[i][e] - 1) <= SAME]
+        moved = []
+        if agree:
+            a = min(agree, key=lambda e: (abs((date.fromisoformat(e) - date.fromisoformat(end)).days), e))
+            moved = [x for x in (i, j) if not 0.1 <= maps[x][end] / maps[x][a] <= 10]
+        moved = moved if len(moved) == 1 else []
+        says = tied | set(moved)
+        if len(says) != 1:
+            return None, None, None
+        (x,) = says
+        # The tie alone cannot keep a figure out of scale with total assets beside one in scale: when a whole income
+        # statement is tagged 1,000 times apart from the balance sheet, its cost and profit tie to that figure.
+        if not moved and off(got[i + j - x]) and not off(got[x]):
+            return None, None, None
+        drop.add(x)
+        why.update(w for w, hit in (("totals", tied), ("years", moved)) if hit)
+    if any(i in drop and j in drop for i, j in pairs):
+        return None, None, None
+    # shortcut: names the first figure when a year sets more than one aside; list them all if a filing ever does.
+    aside = (got[min(drop)], "both" if len(why) == 2 else min(why)) if drop else None
+    got = {i: v for i, v in got.items() if i not in drop}
     # Only an excise above 2% of the net figure counts: under that the two are the same figure, and a small tagged
     # excise beside two equal concepts would drop both (Casey's 2017, Helmerich & Payne 2023). The smallest figure
     # is never dropped, so one always remains.
     tax = excise.get(end) or 0
     got = {g: v for g, v in got.items()
            if not any(tax > SAME * abs(w) and abs(v - tax - w) <= .01 * abs(w) for i, w in got.items() if i != g)}
-    fits = [i for i, v in got.items() if any(abs(v - less - left) <= .005 * abs(v) for less, left in ties)]
+    near = lambda v, ts, tol=.005: any(abs(v - less - left) <= tol * abs(v) for less, left in ts)
+    # The chain adds four figures. On SEC's file of 2026-12-09, of 2,452 totals a tie confirms, 72 close the chain
+    # between 0.005% and 0.5%; the nearest wrong figure is 0.1012% off, so 0.05% lets no wrong figure through.
+    fits = ([i for i, v in got.items() if near(v, ties if sure is None else sure)]
+            or [i for i, v in got.items() if near(v, chain, .0005)])
     if fits:
-        return min(fits), None
+        return min(fits), None, aside
     top = max(got.values())
     if top > 0:
         got = {i: v for i, v in got.items() if v >= PART * top}
     i = min(got)
     other = max(got.values(), key=lambda v: abs(v - got[i]))
-    return i, None if abs(other - got[i]) <= SAME * abs(got[i]) else other
+    return i, None if abs(other - got[i]) <= SAME * abs(got[i]) else other, aside
 
 
 def _agree(ms, i, j, a, b):
@@ -244,14 +305,27 @@ def extract(companyfacts, years=6):
             pick[k] = dict.fromkeys(series[k], -1)  # one concept for every year
             continue
         if k == "rev":
-            excise, gross, opinc = (maps[x][0] if maps[x] else {} for x in ("excise", "gp", "ebit"))
+            excise, gross, opinc, nonop = (maps[x][0] if maps[x] else {} for x in ("excise", "gp", "ebit", "nonop"))
+            pretax = next((m for c, m in zip(names["ebit"], maps["ebit"]) if c in (
+                "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "ProfitLossBeforeTax")), {})
             # (what comes off revenue, what is left) for each identity the filing tags that year
             ties = lambda e: ([(m[e], gross[e]) for m in maps["cogs"] if e in m and e in gross]
                               + [(m[e], opinc[e]) for m in maps["costs"] if e in m and e in opinc])
-            found = {e: _revenue(e, ms, excise, ties(e)) for e in set().union(*ms)}
-            slips = {e for e, (i, _) in found.items() if i is None}
-            other = {e: v for e, (_, v) in found.items()}
-            pick[k] = {e: i for e, (i, _) in found.items() if i is not None}
+            # Revenue less total costs plus nonoperating income is the tagged pre-tax income (Ares Management).
+            chain = lambda e: [(m[e], pretax[e] - nonop[e]) for m in maps["costs"] if e in m and e in pretax and e in nonop]
+            # The year's rounding in trailing zeros: the middle of net income, pre-tax income and operating cash flow, so
+            # one figure with a chance zero or from another filing does not set it (the coarser of two, the one of one).
+            # A figure of exactly 0 says nothing about rounding and is left out.
+            fine = lambda e: (lambda z: z[len(z) // 2] if z else None)(
+                sorted(_zeros(m[e]) for m in (maps["ni"][0], pretax, maps["cfo"][0]) if m.get(e)))
+            # A cost and profit both rounded 100 times more coarsely do not count (Mitsubishi UFJ: to 0.1 billion yen).
+            sure = lambda e: [t for t in ties(e) if fine(e) is None or min(map(_zeros, t)) < fine(e) + 2]
+            assets = maps["ta"][0] if maps["ta"] else {}
+            found = {e: _revenue(e, ms, excise, ties(e), sure(e), chain(e), assets.get(e)) for e in set().union(*ms)}
+            slips = {e for e, (i, _, _) in found.items() if i is None}
+            other = {e: v for e, (_, v, _) in found.items()}
+            aside = {e: s for e, (_, _, s) in found.items()}
+            pick[k] = {e: i for e, (i, _, _) in found.items() if i is not None}
         else:
             pick[k] = {e: i for i in reversed(range(len(ms))) for e in ms[i]}
         series[k] = {e: ms[i][e] for e, i in pick[k].items()}
@@ -263,7 +337,8 @@ def extract(companyfacts, years=6):
             series["sga"][e], pick["sga"][e] = v, len(maps["sga"]) - 1
     rows = []
     for e in keep:
-        r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips, "rev_other": other.get(e)}
+        r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips, "rev_other": other.get(e),
+             "rev_aside": aside.get(e)}
         if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
             r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
         if rows:
@@ -346,8 +421,8 @@ def series_break(c, p, mixed=()):
     """Why two adjacent years' revenue can't be compared, or None. A year with no revenue under the tags read is not a
     break: the checks that need no revenue still stand (Novartis and Sanofi report it under a tag outside the list)."""
     if c.get("slip") or p.get("slip"):
-        return ("two revenue tags for this year or the one before differ by exactly 1,000 or 1,000,000 times, a units "
-                "error in the filing, so revenue is not known")
+        return ("two revenue tags for this year or the one before differ by exactly 1,000 or 1,000,000 times and the "
+                "filing's own data does not settle which to use, so revenue is not known")
     cr, pr = c["rev"], p["rev"]
     if cr is None or pr is None:
         return None  # only the checks built on revenue lack data, and metrics() says why there is no M-score
@@ -382,6 +457,8 @@ def metrics(rows, financial=False):
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
         if c.get("rev_other") is not None:
             y["rev_other"] = c["rev_other"]  # the filing tags a second revenue total, and nothing in it says which is which
+        if c.get("rev_aside") is not None:
+            y["rev_aside"] = c["rev_aside"]  # (figure set aside, which test set it aside)
         y["gm"] = div(sub(c["rev"], c["cogs"]), c["rev"])
         if c.get("nm"):
             y["nm"] = ["gm", "dio", "dpo"]  # shown as n/m, not as a number or a blank

@@ -1,10 +1,10 @@
 # PROJECT STATE — tickmark
 
-Last updated: 2026-12-09
+Last updated: 2026-12-11
 
 ## Current status
 - Stdlib Python CLI + HTML report: Beneish M, Altman Z'', Piotroski F, cash conversion and accruals from SEC annual-report XBRL company facts (10-K, 20-F, 40-F; US GAAP and IFRS).
-- 57 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
+- 62 unit tests (`python3 -m unittest`) plus a page-script syntax check, run in GitHub Actions on every push.
 - Hosted any-ticker site: `.github/workflows/publish.yml` runs nightly at 07:00 UTC, downloads SEC `companyfacts.zip`, runs `python -m tickmark.bulk`, deploys to GitHub Pages (build type: workflow): https://ashinde8513.github.io/tickmark/
 - First full build (2026-12-04): 4,790 companies / 5,807 tickers scored in 58 s, 220 MB RSS, 30 MB site. Skipped 2,175: under two 10-K years, IFRS foreign filers, funds. Refuses to publish under 3,000 companies.
 - SEC User-Agent comes from repo variable `TICKMARK_UA` (studio address, approved by Arya 2026-12-04).
@@ -15,10 +15,12 @@ Last updated: 2026-12-09
 - Beneish DEPI uses total D&A (cash-flow tag), not depreciation alone.
 - Per-year "latest filing wins" can pair an older comparative with a newer restatement for years before the latest pair.
 - XOM now maps to a newly registered holding-company CIK with under two 10-K years; it is skipped with a clear error.
-- Revenue, counted on the 2026-12-04 bulk file (README "Limits" has the full list): 560 non-financial companies show none in the latest year (none reported, a tag not read, or a period that is not a year); 68 pages name a second revenue figure; a partial cost of revenue tag is not detected.
+- Revenue, counted on the 2026-12-09 bulk file (README "Limits" has the full list): 559 non-financial companies show none in the latest year (none reported, a tag not read, or a period that is not a year); 138 pages name a second revenue figure in some year, 65 of them in the latest year; a partial cost of revenue tag is not detected.
 - Not reviewed against the papers: the model constants. Not checked: the figures on tonight's SEC file, real Safari, a screen reader.
 
 ## Exact next step
+- Ask the owner to approve pushing branch `fix/revenue-two-tags`: one commit on `main` that holds the whole change. The last independent re-check, on beddaf5, said publish with 0 High and 0 Medium. The working branch `fix/units-slip` stays local and is not pushed: its commit messages use wording the page no longer uses.
+- Lows left by that re-check: the reason text after the balance-sheet check voids a year is the general one (it fires on no company in the 2026-12-09 file); three planted faults survive the tests (`_zeros` without `abs`, the first or the last of two figures set aside in one year, pre-tax income read by position) and none changes a result with the current tag list.
 - Next build, local branch `feat/screener-foreign-altman`: a page per company, search, rankings. Merge this fix into it first and show the two-totals note on its static company pages.
 - Candidates after that: read `RevenueFromSaleOfGoods` and `RevenueAndOperatingIncome` under IFRS (Novartis, Sanofi, argenx show no revenue today); pick the cost of revenue tag by the same arithmetic test as revenue.
 - Check the nightly run's log once a week: `gh run list -R ashinde8513/tickmark -w publish`.
@@ -28,10 +30,20 @@ Last updated: 2026-12-09
 
 ## Recent sessions
 <!-- SESSIONS:newest-first -->
+### 2026-12-11 — Claude — Revenue tags 1,000 times apart
+- Final independent re-check of the whole branch, `main` against beddaf5 on all 20,980 files of the 2026-12-09 bulk file: publish, 0 High, 0 Medium. Revenue comes back in 10 company-years on 4 pages, revenue figures change on 4 more, 3 pages lose a second-figure note, and no page changes its overall level. Its Lows are fixed here: the page said a figure moved "since" the year the tags agreed when that year can be later (now "against"), the README called one filer's `Revenues` a gross total in a year where it is the smaller figure, and tests now pin both edges of the total-assets range and the 2% agreement of the years test.
+- b8afa89 (branch `fix/units-slip`): step 1 of `_revenue` settles two revenue tags 1,000 or 1,000,000 times apart from the filing's own data (a totals test and a years test) instead of leaving the year without revenue. On SEC's bulk file of 2026-12-09 all 10 such company-years are settled (FINV, TYGO, SSII, ABTC; 2 latest years): totals alone 5, years alone 3, both 2. No page level changes; SSII gains an amber finding and TYGO a green M-score.
+- b0705a0 (another builder): step 3 only. A tie rounded 100 times more coarsely than the income statement does not count, and a pre-tax chain names the total when no tie counts. README counts moved to 65, 138 and 308 (170, 108, 26, 4).
+- 1f62da8 and 343b8b1 (on top of b0705a0), from the review of b8afa89: when the totals test alone decides, it may not keep a figure under 0.001 of total assets, or over 100 times them, beside one inside that range. The figure set aside is returned and the page names it with the test that set it aside. Wording is neutral, and README step 1 and the docstring describe the rule as coded.
+- Injection on the bulk file, figures scaled by 1,000: a whole income statement scaled for one year was settled wrongly in 454 of 54,684 cases (1,140 before this round), and in 4,363 (16,099 before) when the scaling runs into later years. One tag scaled by 1,000 in a year that tags totals to test: 0 wrong of 49,914 before and after; right answers lost to no revenue went from 166 to 188 (from 992 to 1,040 when the scaling runs into later years). The years test alone settles 130 of 56,114 one-tag cases wrongly (0.2%); its 0.1 to 10 band is left as it is.
+- Full `analyze()` output, b0705a0 against this round, all 20,980 files in the zip: 6 differ, only in the new `rev_aside` field (TYGO, SSII, FINV, ABTC and two files outside the ticker list). All 29 pair-years in the zip: 28 settled before and after, NORD FY2018-03 still without revenue; the balance-sheet check fires on none. README counts re-measured: unchanged. 62 tests pass, and 42 of 43 planted mutants fail them; the survivor cannot change behaviour.
+- Not checked against the filings themselves (no network). No pair-year is IFRS, so that path is untested.
+- Step 3 review round (not committed, on top of 343b8b1), from the review of b0705a0: the rounding level takes the coarser of two figures when only two are tagged, leaves out figures of exactly 0, and `_zeros` no longer raises on NaN or infinity; pre-tax income is read by its tag name. README and docstring now say 0.1 billion yen (was 0.1 trillion), name the bank gross or net revenue limit, and count set-aside ties: 64 company-years among the 5,977 listed companies, 151 in the whole file, figure changed for Mitsubishi UFJ in 12 years plus ONE 4 ART 2013 (no ticker); Mitsubishi UFJ's year to March 2020 is a known miss. Full `analyze()` output against 343b8b1, all 20,980 files: 2 files outside the ticker list differ, 3 second-figure notes removed; 10 off-page notes go in all (7 on the ticker list); no figure changes. README counts unchanged. 62 tests pass; 26 of 27 planted mutants fail them, the survivor (`abs` dropped in `_zeros`) cannot change behaviour.
+
 ### 2026-12-09 — Claude — Revenue fix published
 - The revenue fix is on `main` as 7f4b585 (pull request 4, "Fix revenue read from the wrong tag and scores across a revenue break"). The `publish` run it started, 48247198099, succeeded: 5,974 companies scored, 571 of them on IFRS.
 - Recount on SEC's bulk file of 2026-12-09, old rules against new, 5,977 companies: the five figures measured on the 2026-12-04 file came out the same (583 to 412, 131 to 1, 149 pages, 280 companies, 62 levels). The 280 counts a latest-year revenue change of more than 0.5% or a figure that appears or disappears. An exact comparison gives 308. The README "Limits" counts (309, 560, 32, 68, 141) are unchanged too.
-- Ten companies' latest revenue falls by more than 2% under the new rules. Each traces to the excise step, the arithmetic step or the tag order, and most were not checked against the filing. Two companies lose their latest-year revenue to the units-slip step.
+- Ten companies' latest revenue falls by more than 2% under the new rules. Each traces to the excise step, the arithmetic step or the tag order, and most were not checked against the filing. Two companies lose their latest-year revenue to the step for two revenue tags 1,000 times apart (both settled on 2026-12-11, see that entry).
 - Live pages read in the Chromium and WebKit engines after the run: the one-line note sits at the top, JinkoSolar shows -1.25 (FY2022) and -0.75 (FY2025), American Tower shows $10.6B, Chevron names its second figure and Casey's has a page. The data files for those four companies are byte-identical to a local build of the same SEC file.
 
 ### 2026-12-08 — Claude — Revenue fix
