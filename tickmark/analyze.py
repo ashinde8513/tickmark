@@ -94,6 +94,9 @@ BENEISH = {  # name: (weight, flagged-sample mean, comparison-sample mean, plain
     "TATA": (4.679, 0.031, 0.018, "Earnings made of accruals, not cash"),
 }
 M_THRESHOLD = -1.78
+# Latest annual figures older than this at build time (the company stopped filing, or SEC's XBRL data lags its newest
+# report): no flags and no place in the rankings.
+STALE_DAYS = 730
 # This site's rule, not the study's: an index outside these bounds comes from a near-zero figure in one year, and one
 # such index can carry the whole score (Kelso's AQI of 78,086), so no M-score is given.
 INDEX_RANGE, TATA_RANGE = (0.1, 10), (-1, 1)
@@ -113,10 +116,12 @@ PLAIN = {"rev": "revenue", "cogs": "cost of revenue", "rec": "receivables", "ca"
 # IFRS fallbacks for these differ in scope (trade vs trade-and-other receivables, long-term vs all borrowings,
 # owners' vs total profit, diluted vs basic shares): one concept per company, never a mix across years.
 LOCKED = {"rec", "ltd", "ap", "ppe", "dep", "ebit", "ni", "shares"}
+SOURCED = ("rev", "ni", "cfo", "ta")  # figures shown on the company page, each linked to the filing it came from
 
 
-def _annual(facts, concept, kind, unit):
-    """end date -> value for one concept, from annual filings only, latest filing wins (picks up restatements)."""
+def _annual(facts, concept, kind, unit, accn=False):
+    """end date -> value for one concept, from annual filings only, latest filing wins (picks up restatements).
+    accn=True: end date -> accession number of that filing instead."""
     best = {}
     for f in facts.get(concept, {}).get("units", {}).get(unit, []):
         if not f.get("form", "").startswith(ANNUAL_FORMS):
@@ -131,7 +136,7 @@ def _annual(facts, concept, kind, unit):
             continue
         key = (f["filed"], f["form"])  # same-day tie: "10-K/A" sorts after "10-K", so the amendment wins
         if f["end"] not in best or key > best[f["end"]][0]:
-            best[f["end"]] = (key, f["val"])
+            best[f["end"]] = (key, f.get("accn") if accn else f["val"])
     return {end: val for end, (_, val) in best.items()}
 
 
@@ -302,7 +307,7 @@ def extract(companyfacts, years=6):
     for k, ms in maps.items():
         if tax == "ifrs-full" and k in LOCKED:
             series[k] = _one(ms, keep)
-            pick[k] = dict.fromkeys(series[k], -1)  # one concept for every year
+            pick[k] = dict.fromkeys(series[k], next((i for i, m in enumerate(ms) if m is series[k]), -1))  # one concept
             continue
         if k == "rev":
             excise, gross, opinc, nonop = (maps[x][0] if maps[x] else {} for x in ("excise", "gp", "ebit", "nonop"))
@@ -335,10 +340,12 @@ def extract(companyfacts, years=6):
     for e, v in parts.items():
         if e not in series["sga"]:
             series["sga"][e], pick["sga"][e] = v, len(maps["sga"]) - 1
+    accns = {k: [_annual(facts[tax], c, ITEMS[k][0], cur, accn=True) for c in names[k]] for k in SOURCED}
     rows = []
     for e in keep:
         r = {"end": e, **{k: s.get(e) for k, s in series.items()}, "mixed": [], "slip": e in slips, "rev_other": other.get(e),
              "rev_aside": aside.get(e)}
+        r["src"] = {k: accns[k][pick[k][e]].get(e) for k in SOURCED if pick[k].get(e, -1) >= 0 and accns[k][pick[k][e]].get(e)}
         if r["tl"] is None and r["eq_all"] is not None and (r["le"] is not None or r["ta"] is not None):
             r["tl"] = (r["le"] if r["le"] is not None else r["ta"]) - r["eq_all"]  # liabilities = assets - equity
         if rows:
@@ -455,6 +462,7 @@ def metrics(rows, financial=False):
         p = rows[i - 1] if i else None
         y = {"end": c["end"]}
         y["rev"], y["ni"], y["cfo"], y["ta"] = c["rev"], c["ni"], c["cfo"], c["ta"]
+        y["src"] = c.get("src", {})
         if c.get("rev_other") is not None:
             y["rev_other"] = c["rev_other"]  # the filing tags a second revenue total, and nothing in it says which is which
         if c.get("rev_aside") is not None:
@@ -578,15 +586,17 @@ def flags(years, financial):
     return sorted(out, key=lambda f: order[f[0]])
 
 
-def analyze(ticker, cik, name, companyfacts):
+def analyze(ticker, cik, name, companyfacts, today=None):
+    """today: build date (ISO). With it, a company whose latest year ends more than STALE_DAYS earlier gets no flags."""
     rows, meta = extract(companyfacts)
     if len(rows) < 2:
         raise ValueError(f"{ticker}: fewer than two annual-report years in SEC XBRL data")
     financial = rows[-1]["ca"] is None and rows[-1]["cogs"] is None
     years = metrics(rows, financial)
+    stale = bool(today) and (date.fromisoformat(today) - date.fromisoformat(years[-1]["end"])).days > STALE_DAYS
     return {
-        "ticker": ticker.upper(), "cik": cik, "name": companyfacts.get("entityName") or name,
-        "financial": financial, "years": years, **meta,
-        "flags": [{"level": l, "title": t, "detail": d} for l, t, d in flags(years, financial)],
+        "ticker": ticker.upper(), "cik": cik, "name": str(companyfacts.get("entityName") or name),
+        "financial": financial, "years": years, **meta, "stale": stale,
+        "flags": [] if stale else [{"level": l, "title": t, "detail": d} for l, t, d in flags(years, financial)],
         "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik:010d}&type={meta['form']}",
     }

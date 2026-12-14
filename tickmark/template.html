@@ -3,48 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 17l6 6L26 8' fill='none' stroke='%23c9302c' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>Tickmark earnings screen</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a forensic accountant's screen, held to a financial paper's graphics desk
    IDEA an auditor's working paper: every finding gets a tickmark in the margin
    PICTURE four small multiples (Beneish M, Altman Z'', Piotroski F, cash conversion) across six annual-report years, warning zones shaded
    COLOUR white, ink #101418, one yellow slab #ffd84a behind the verdict, audit-pencil red, slate
-   TYPE Manrope 800 + Manrope
+   TYPE the system font, 800 + 400 (no font is fetched from another host)
    LAYOUT search bar; verdict slab left + charts right; findings beside Beneish; Piotroski; statements; method. Stacks under 900px */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef0f3);--slate:light-dark(#56606c,#a3acb8);--rule:light-dark(#e3e6ea,#2a3038);--panel:light-dark(#f6f7f9,#171c22);--slab:light-dark(#ffd84a,#e8c548);--slabink:#101418;--red:light-dark(#c9302c,#f07067);--amber:light-dark(#a66a00,#e2a83a);--green:light-dark(#1d7a46,#5cc28a);--redwash:light-dark(#fbe7e6,#3a1f1f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip;overflow-wrap:break-word}
 .band{padding-block:clamp(20px,3vw,40px);padding-inline:max(5vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
 h1,h2,h3{line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1:focus{outline:2px solid var(--ink);outline-offset:4px}.slab h1:focus{outline-color:var(--slabink)}
 h2{font-size:22px;font-weight:800;margin-bottom:12px}
 a{color:inherit}
 .top{border-bottom:1px solid var(--rule);padding-block:14px}
 .top .wrap{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
 .mark{font-weight:800;font-size:20px;letter-spacing:-.02em;display:flex;gap:8px;align-items:center}
+.nav{display:flex;flex-wrap:wrap;gap:0 18px;font-size:15px;font-weight:700}.nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}.nav a:hover{text-decoration:underline}
 .mark small{font-weight:500;font-size:14px;color:var(--slate);letter-spacing:0}
 .find{position:relative;flex:1 1 260px;max-width:420px;margin-left:auto}
-.find input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px}
+.find input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:1px solid var(--slate);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px}
+input::placeholder{color:var(--slate);opacity:1}
+/* Text for screen readers only. Its scroller must be positioned (.chips, .scroll, .list), or the text widens the page. */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .find input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .list{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:4px;margin:0;list-style:none;max-height:320px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .list li{padding:10px 12px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
 .list li[aria-selected=true],.list li:hover{background:var(--panel)}
 .list b{white-space:nowrap}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:thin}
+.chips{position:relative;display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:thin}
 .chips button{flex:none;font:inherit;font-size:14px;font-weight:700;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;display:flex;gap:6px;align-items:center}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
-.dot.red{background:var(--red)}.dot.amber{background:var(--amber)}.dot.none{background:var(--slate)}.list .dot{display:inline-block;margin-right:6px}
+@media (forced-colors:active){.chips button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}}
+/* The flag level by shape as well as colour: the marks the findings use (cross, exclamation mark, tick) and a dash for none. */
+.dot{display:inline-block;width:1em;text-align:center;font-size:13px;font-weight:800;line-height:1;color:var(--green)}.dot::before{content:"✓"}
+.dot.red{color:var(--red)}.dot.red::before{content:"✕"}.dot.amber{color:var(--amber)}.dot.amber::before{content:"!"}.dot.none{color:var(--slate)}.dot.none::before{content:"–"}
+.chips button[aria-pressed=true] .dot{color:inherit}.list .dot{margin-right:6px}
 .sk{background:var(--panel);border:0}
 @media(prefers-reduced-motion:no-preference){.sk{animation:pulse 1.2s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.45}}}
 .hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:stretch}
 .slab{background:var(--slab);color:var(--slabink);border-radius:16px;padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:18px}
 .slab .who{font-size:14px;font-weight:700;opacity:.75}
-.slab h1{font-size:clamp(32px,4vw,46px);font-weight:800}
+/* wrap, not balance or pretty: in Chromium both ignore overflow-wrap and run a long name off a 320 px screen. */
+.slab h1{font-size:clamp(32px,4vw,46px);font-weight:800;overflow-wrap:anywhere;text-wrap:wrap}
 .slab .old{margin:10px 0 0;font-size:14px;font-weight:700;max-width:44ch}
 .verdict{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
 .verdict .n{font-size:clamp(56px,8vw,88px);font-weight:800;line-height:.9;letter-spacing:-.04em}
@@ -52,11 +60,11 @@ a{color:inherit}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:auto}
 .kpi{background:rgba(255,255,255,.55);border-radius:10px;padding:10px 12px}
 .kpi span{display:block;font-size:13px;font-weight:500}
-.kpi b{font-size:26px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
-.kpi i{display:block;font-style:normal;font-size:13px;white-space:nowrap}
+.kpi b{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi i{display:block;font-style:normal;font-size:13px}
 .multi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .pane{border:1px solid var(--rule);border-radius:14px;padding:12px 14px 6px;display:flex;flex-direction:column}
-.pane h3{font-size:15px;font-weight:800}
+.pane h2{font-size:15px;font-weight:800;margin:0}
 .pane p{margin:2px 0 0;font-size:13px;color:var(--slate)}
 .fig{position:relative;min-height:150px;flex:1}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -68,24 +76,31 @@ svg text{font:13px Manrope,system-ui,sans-serif;fill:var(--slate);paint-order:st
 .flags p{margin:4px 0 0;color:var(--slate);max-width:62ch}
 .tm{width:32px;height:32px}
 .empty{color:var(--slate)}
+.callout{border-left:4px solid var(--red);background:var(--panel);padding:12px 16px;border-radius:0 10px 10px 0;margin:0 0 16px;font-weight:700;max-width:74ch}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left;white-space:normal}
 th{font-weight:700;color:var(--slate);font-size:13px}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;position:relative}
+.scroll:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .meter{position:relative;height:10px;background:var(--panel);border-radius:5px;min-width:110px}
 .meter i{position:absolute;top:-3px;width:3px;height:16px;border-radius:2px}
 .meter .non{background:var(--green)}.meter .man{background:var(--red)}.meter .you{background:var(--ink);width:12px;height:12px;top:-1px;border-radius:50%;margin-left:-6px}
 .legend{font-size:13px;color:var(--slate);display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:10px}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15em,100%),1fr));gap:10px}
 .check{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;font-weight:500}
 .check .tm{width:22px;height:22px;flex:none}
 .method{color:var(--slate);font-size:14px;border-top:1px solid var(--rule)}
-.method .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:20px 32px}
-.method h3{font-size:15px;color:var(--ink);margin-bottom:6px}
+.method .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16em,100%),1fr));gap:20px 32px}
+.method h2{font-size:15px;color:var(--ink);margin:0 0 6px}
 .method p{margin:0 0 6px}
 .note{font-size:13px;color:var(--slate);margin:8px 0 0}
+.disc{margin:0;font-size:14px;font-weight:700;max-width:52ch}
+.top .disc{flex:1 1 100%;color:var(--ink)}
+.cue{background:linear-gradient(to right,var(--bg) 30%,transparent) left/40px 100% no-repeat local,linear-gradient(to left,var(--bg) 30%,transparent) right/40px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.25),transparent) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.25),transparent) right/14px 100% no-repeat scroll}
+.hint{display:none}
+@media(max-width:900px){.hint{display:block;margin:0 0 6px}}
 @media(max-width:900px){.hero,.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.multi{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.pane{padding:10px 10px 4px}.find{max-width:none;margin-left:0}table{font-size:13px}th,td{padding:6px 6px}}
 @media(prefers-reduced-motion:no-preference){.flags li{animation:in .35s ease both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
@@ -95,20 +110,23 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 <div role="note" style="background:var(--panel);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);font-size:14px"><div style="max-width:1240px;margin:0 auto"><b>Some figures can be off.</b> A cost of revenue tag may cover only part of the costs, and an older year may hold restated figures beside a year that was not restated. Check the filing before relying on a number.</div></div>
 <header class="band top"><div class="wrap">
   <div class="mark"><svg class="tm" viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px"><path d="M6 17l6 6L26 8" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tickmark <small>Earnings-quality screen from SEC annual reports</small></div>
+  <!--NAV-->
   <div class="find">
-    <label for="q" class="note" style="position:absolute;left:-9999px">Find a company</label>
-    <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ql" placeholder="Any company: NVDA, Peloton…">
-    <ul class="list" id="ql" role="listbox" hidden></ul>
+    <label for="q" class="sr">Find a company by name or ticker</label>
+    <input id="q" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ql" placeholder="Company name or ticker">
+    <ul class="list" id="ql" role="listbox" tabindex="-1" hidden></ul>
   </div>
-</div><div class="wrap"><div class="chips" id="chips" role="toolbar" aria-label="Companies in this report"></div></div></header>
+</div><div class="wrap"><div class="chips" id="chips" role="group" aria-label="Companies in this report"></div>
+  <p class="disc">A model flag, not an accusation, and not investment advice. Models misfire: read the company's filing before drawing any conclusion.</p></div></header>
 
 <main id="main"></main>
+<div id="live" class="sr" role="status"></div><div id="alert" class="sr" role="alert"></div>
 
 <footer class="band method"><div class="wrap">
-  <div><h3>Beneish M-score</h3><p>Eight ratios comparing this year with last. Above -1.78, the study's cut-off, the model screens high; many companies above it have done nothing wrong. Missing ratios count as neutral (1.0); with more than two missing, no score is shown. No score either when any of the eight ratios is outside 0.1 to 10 (TATA outside −1 to 1): these bounds are this site's rule, not the study's, because a ratio that far out comes from a figure near zero in one year.</p><p>Not scored across a break: when revenue is zero or negative in either year, changes more than ten times, or comes from two tags that disagree, or when the two fiscal years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and the page says why. A year with no revenue under the tags this site reads gets no M-score and keeps the checks that need no revenue. A line whose two years come from different tags is left out of every year-over-year ratio unless one tag also gives the other year's figure within 2%.</p></div>
-  <div><h3>Altman Z''</h3><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe. Scores below −100 come from total assets near zero and are shown as “below −100”.</p></div>
-  <div><h3>Piotroski F-score</h3><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
-  <div><h3>Source and limits</h3><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p>Known limits: a filer can report revenue under a tag this site does not read, or give the full-year figure a period that is not a year, and then no revenue is shown. A filing can tag revenue under two tags with different figures, such as total revenues beside revenue from contracts with customers. When its own arithmetic does not settle which is the total, the page uses the first of the two in its read order (the total-revenue tag when the filing has one) and names the other figure under the table. A total-revenue tag can include other income. A cost of revenue tag can cover only part of the costs, which overstates gross margin. An older year can hold restated figures beside a year that was not restated.</p><p id="built"></p></div>
+  <div><h2>Beneish M-score</h2><p>Eight ratios comparing this year with last. Above -1.78, the study's cut-off, the model screens high; many companies above it have done nothing wrong. Missing ratios count as neutral (1.0); with more than two missing, no score is shown. No score either when any of the eight ratios is outside 0.1 to 10 (TATA outside −1 to 1): these bounds are this site's rule, not the study's, because a ratio that far out comes from a figure near zero in one year.</p><p>Not scored across a break: when revenue is zero or negative in either year, changes more than ten times, or comes from two tags that disagree, or when the two fiscal years do not end 350 to 380 days apart, that year gets no Beneish or Piotroski score and the page says why. A year with no revenue under the tags this site reads gets no M-score and keeps the checks that need no revenue. A line whose two years come from different tags is left out of every year-over-year ratio unless one tag also gives the other year's figure within 2%.</p></div>
+  <div><h2>Altman Z''</h2><p>The book-equity version for non-manufacturers, so it needs no share price. Below 1.1 is distress, 1.1 to 2.6 grey, above 2.6 safe. Scores below −100 come from total assets near zero and are shown as “below −100”.</p></div>
+  <div><h2>Piotroski F-score</h2><p>Nine pass-or-fail checks on profit, cash, leverage, liquidity, dilution and efficiency. Uses year-end assets. 7 to 9 is strong, 0 to 3 weak.</p></div>
+  <div><h2>Source and limits</h2><p>Figures are the company's own XBRL tags (US GAAP or IFRS) from 10-K, 20-F and 40-F filings on SEC EDGAR, in its reporting currency, latest filing per year so restatements win. Tags vary by filer; check the filing before relying on a number. Screens point you at what to read, they are not verdicts or investment advice.</p><p>Known limits: a filer can report revenue under a tag this site does not read, or give the full-year figure a period that is not a year, and then no revenue is shown. A filing can tag revenue under two tags with different figures, such as total revenues beside revenue from contracts with customers. When its own arithmetic does not settle which is the total, the page uses the first of the two in its read order (the total-revenue tag when the filing has one) and names the other figure under the table. A total-revenue tag can include other income. A cost of revenue tag can cover only part of the costs, which overstates gross margin. An older year can hold restated figures beside a year that was not restated.</p><p id="built"></p></div>
 </div></footer>
 
 <script>const DATA=/*DATA*/null</script>
@@ -117,21 +135,27 @@ th{font-weight:700;color:var(--slate);font-size:13px}
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const companies = (DATA && DATA.companies) || [];
-const BENEISH = {DSRI:[1.465,1.031,'Receivables vs sales'],GMI:[1.193,1.014,'Gross margin decline'],AQI:[1.254,1.039,'Soft-asset build-up'],SGI:[1.607,1.134,'Sales growth'],DEPI:[1.077,1.001,'Slower depreciation'],SGAI:[1.041,1.054,'Overhead vs sales'],LVGI:[1.111,1.037,'Leverage change'],TATA:[0.031,0.018,'Accruals to assets']};
-// Each company's own reporting currency (EUR, JPY...), compact: $478.8B, €12.3B. Unknown codes fall back to "XYZ 1.2B".
-let fmt = null;
-const setCurrency = code => { try { fmt = new Intl.NumberFormat('en-US', {style: 'currency', currency: code || 'USD', notation: 'compact', maximumFractionDigits: 1}); } catch { const f = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1}); fmt = {format: v => `${esc(code)} ${f.format(v)}`}; } };
-const money = v => v == null ? '–' : fmt.format(v);
-const pct = v => v == null ? '–' : `${(v*100).toFixed(1)}%`;
-const num = (v, d=2) => v == null ? '–' : v.toFixed(d).replace('-', '−');
+const BENEISH = {DSRI:[1.465,1.031,'Receivables growing faster than sales'],GMI:[1.193,1.014,'Gross margin shrinking'],AQI:[1.254,1.039,'More assets that are neither current nor PP&E'],SGI:[1.607,1.134,'Sales growth'],DEPI:[1.077,1.001,'Depreciating assets more slowly'],SGAI:[1.041,1.054,'Overhead rising relative to sales'],LVGI:[1.111,1.037,'Leverage rising'],TATA:[0.031,0.018,'Earnings made of accruals, not cash']};
+// Each company's own reporting currency, compact, by the static pages' rule: $478.8B, €12.3B, BRL 108.7B.
+const SYMBOL = {USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥', CAD: 'CA$', INR: '₹', KRW: '₩'};
+let cur = 'USD';
+const money = v => { if (v == null || Math.abs(v) / 1e12 >= 1e21) return '–'; const a = Math.abs(v), [n, u] = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K'], [1, '']].find(([n]) => a >= n || n === 1);
+  return `${v < 0 ? '−' : ''}${SYMBOL[cur] || esc(cur) + ' '}${(a / n).toFixed(1).replace(/\.0$/, '')}${u}`; };
+const pct = v => v == null || Math.abs(v * 100) >= 1e21 ? '–' : `${(v*100).toFixed(1)}%`.replace('-', '−');
+const num = (v, d=2) => v == null || Math.abs(v) >= 1e21 ? '–' : v.toFixed(d).replace('-', '−');
 // Ratios with no meaning (gross margin outside −100% to 100%, and the days figures built on cost of revenue).
-const nm = (y, k, s) => (y.nm || []).includes(k) ? 'n/m' : s;
+const nm = (y, k, s) => (y.nm || []).includes(k) ? '<span aria-hidden="true">n/m</span><span class="sr">not meaningful</span>' : s;
+// An empty figure: a dash on screen, words for a screen reader. The same markup as the static pages.
+const DASH = '<span aria-hidden="true">–</span><span class="sr">no data</span>';
+const cell = v => `<td>${v === '–' ? DASH : v}</td>`;
+const zv = v => v != null && v < -100 ? 'below −100' : num(v);
+const LV = {red: 'red flag', amber: 'look closer', green: 'no flag', none: 'no findings'};
 // 52/53-week years ending in early January belong to the prior fiscal year (2021-01-02 is FY20).
 const fy = e => { let y = +e.slice(0,4); if (e.slice(5,7) === '01' && +e.slice(8,10) <= 15) y--; return `FY${String(y).slice(2)}`; };
 const TICK = {
-  red: '<svg class="tm" viewBox="0 0 32 32" aria-label="Red flag"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--red)" stroke-width="2.5"/><path d="M11 11l10 10M21 11L11 21" stroke="var(--red)" stroke-width="3" stroke-linecap="round"/></svg>',
-  amber: '<svg class="tm" viewBox="0 0 32 32" aria-label="Look closer"><path d="M16 4l13 23H3z" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 12v7" stroke="var(--amber)" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="var(--amber)"/></svg>',
-  green: '<svg class="tm" viewBox="0 0 32 32" aria-label="No flag"><path d="M7 17l6 6L25 9" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  red: '<svg class="tm" viewBox="0 0 32 32" role="img" aria-label="Red flag"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--red)" stroke-width="2.5"/><path d="M11 11l10 10M21 11L11 21" stroke="var(--red)" stroke-width="3" stroke-linecap="round"/></svg>',
+  amber: '<svg class="tm" viewBox="0 0 32 32" role="img" aria-label="Look closer"><path d="M16 4l13 23H3z" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 12v7" stroke="var(--amber)" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="var(--amber)"/></svg>',
+  green: '<svg class="tm" viewBox="0 0 32 32" role="img" aria-label="No flag"><path d="M7 17l6 6L25 9" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const worst = c => c.flags.some(f => f.level === 'red') ? 'red' : c.flags.some(f => f.level === 'amber') ? 'amber' : 'green';
 
@@ -143,6 +167,10 @@ const PANES = [
   {k:'cash_conv', t:'Cash conversion', d:'Operating cash ÷ net income; below 0.8 is weak', lines:[0.8], bad:v => v < 0.8, zone:[-Infinity, 0.8]},
 ];
 
+// A table region that does not scroll is not a Tab stop. The same line is in site.js.
+const stops = () => document.querySelectorAll('.scroll[role=region]').forEach(s => { const o = s.scrollWidth > s.clientWidth; o ? s.setAttribute('tabindex', '0') : s.removeAttribute('tabindex'); const b = s.dataset.label || (s.dataset.label = s.getAttribute('aria-label').replace(/, scrolls sideways$/, '')); s.setAttribute('aria-label', o ? b + ', scrolls sideways' : b); });
+// Also when a late font or a resize changes either width; an observer reports each element once when it starts.
+const fit = new ResizeObserver(stops);
 const observers = [];
 function chart(svg, years, p) {
   const pts = years.map((y, i) => ({i, v: y[p.k] != null && p.floor != null ? Math.max(y[p.k], p.floor) : y[p.k], low: p.floor != null && y[p.k] < p.floor, end: y.end}));
@@ -176,67 +204,83 @@ function kpi(label, cur, prev, d, good, floor) {
   if (floor != null && cur != null && cur < floor) return `<div class="kpi"><span>${label}</span><b>below ${num(floor, 0)}</b></div>`;
   if (cur != null && prev != null && !(floor != null && prev < floor)) {
     const ch = cur - prev, better = good > 0 ? ch > 0 : ch < 0;
-    delta = `<i style="color:${Math.abs(ch) < 1e-9 ? 'inherit' : better ? '#14562f' : '#8f1d1a'}">${ch > 0 ? '▲' : ch < 0 ? '▼' : '■'} ${num(Math.abs(ch), d)} vs prior</i>`;
+    const same = num(Math.abs(ch), d) === num(0, d);  // a change that rounds to zero reads as none
+    delta = `<i style="color:${same ? 'inherit' : better ? '#14562f' : '#8f1d1a'}">${same ? '■' : ch > 0 ? '▲' : '▼'} ${num(Math.abs(ch), d)} vs prior${same ? '' : better ? ', away from the flag' : ', toward the flag'}</i>`;
   }
-  return `<div class="kpi"><span>${label}</span><b>${num(cur, d)}</b>${delta}</div>`;
+  return `<div class="kpi"><span>${label}</span><b>${cur == null ? DASH : num(cur, d)}</b>${delta}</div>`;
 }
 
 function show(c) {
-  setCurrency(c.currency);
+  cur = c.currency || 'USD';
   const form = esc(c.form || '10-K');
   observers.splice(0).forEach(o => o.disconnect());
-  const ys = c.years, last = ys[ys.length-1], prev = ys[ys.length-2] || {};
+  const ys = c.years, last = ys[ys.length-1];
+  // Changes "vs prior" only between fiscal years about a year apart and with no break between them.
+  const gap = ys.length > 1 ? (new Date(last.end) - new Date(ys[ys.length-2].end)) / 864e5 : 0, prev = gap >= 350 && gap <= 380 && !last.break ? ys[ys.length-2] : {};
   const two = ys.filter(y => y.rev_other != null).map(y => `${fy(y.end)} (${money(y.rev)} and ${money(y.rev_other)})`);
   const why = {totals: "it does not tie to the filing's own totals and the figure used does", years: "it moved more than ten times against the nearest year the two tags agreed, and the figure used did not", both: "it does not tie to the filing's own totals, and it moved more than ten times against the nearest year the two tags agreed"};
   const aside = ys.filter(y => y.rev_aside != null).map(y => `${fy(y.end)} (${money(y.rev)} used, ${money(y.rev_aside[0])} set aside: ${why[y.rev_aside[1]]})`);
   const reds = c.flags.filter(f => f.level === 'red').length, ambers = c.flags.filter(f => f.level === 'amber').length;
-  const headline = reds ? `red flag${reds>1?'s':''} from ${fy(last.end)} ${form} data${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Every finding is green.' : 'red flags, and nothing stood out either way.';
+  const headline = c.stale ? `flags: SEC's data stops at ${fy(last.end)}, so no findings are shown.` : reds ? `red flag${reds>1?'s':''} from ${fy(last.end)} ${form} data${ambers ? `, plus ${ambers} to look into` : ''}.` : ambers ? `red flags. ${ambers} item${ambers>1?'s':''} to look into.` : c.flags.length ? 'red flags. Every finding is green.' : 'red flags, and nothing stood out either way.';
   const b = last.beneish, pio = last.piotroski;
   // SEC's XBRL data can lag a filer's newest annual report (IFRS filers since April 2026), or the company stopped filing.
   const stale = (new Date(DATA.built) - new Date(last.end)) / 864e5 > 500;
+  const series = p => ys.filter(y => y[p.k] != null).map(y => `${fy(y.end)} ${p.k === 'z' ? zv(y.z) : num(y[p.k], p.int ? 0 : 2)}`).join(', ') || 'not enough data';
   $('#main').innerHTML = `
   <section class="band"><div class="wrap hero">
     <div class="slab">
-      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1>${esc(c.name)}</h1><p class="old">A model flag, not an accusation, and not investment advice. Models misfire: read the company's filing before drawing any conclusion.</p>${stale ? `<p class="old">SEC's data for this company stops at ${fy(last.end)}. A newer annual report may be on EDGAR.</p>` : ''}</div>
+      <div><div class="who">${esc(c.ticker)} · fiscal year ended ${esc(last.end)}</div><h1 tabindex="-1">${esc(c.name)}</h1>${c.stale || stale ? `<p class="old">SEC's data for this company stops at ${fy(last.end)}. A newer annual report may be on EDGAR.</p>` : ''}</div>
       <div class="verdict"><span class="n">${reds}</span><p>${headline}</p></div>
       <div class="kpis">${kpi('Beneish M', last.m, prev.m, 2, -1)}${kpi("Altman Z''", last.z, prev.z, 2, 1, -100)}${kpi('Piotroski F', last.f, prev.f, 0, 1)}${kpi('Cash conversion', last.cash_conv, prev.cash_conv, 2, 1)}</div>
     </div>
-    <div class="multi">${PANES.map((p, i) => `<div class="pane"><h3>${p.t}</h3><p>${p.d}</p><div class="fig"><svg id="pane${i}" role="img" aria-label="${p.t} by fiscal year"></svg></div></div>`).join('')}</div>
+    ${c.financial ? '' : `<div class="multi">${PANES.map((p, i) => `<div class="pane"><h2>${p.t}</h2><p>${p.d}</p><div class="fig"><svg id="pane${i}" role="img" aria-label="${p.t} by fiscal year: ${series(p)}"></svg></div></div>`).join('')}</div>`}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap two">
-    <div><h2>What the working paper says</h2>${c.flags.length ? `<ul class="flags">${c.flags.map(f => `<li>${TICK[f.level]}<div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p></div></li>`).join('')}</ul>` : '<p class="empty">No screen fired in either direction: every score sits in its middle band. Read the charts and the numbers below for the trend.</p>'}</div>
-    <div><h2>Beneish breakdown, ${fy(last.end)}</h2>${b ? `<div class="scroll"><table><thead><tr><th>Index</th><th>Value</th><th>Versus the study's firms</th></tr></thead><tbody>${Object.entries(BENEISH).map(([k, [man, non, label]]) => {
+    <div><h2>What the working paper says</h2>${last.break ? `<p class="callout">${esc(last.break)}</p>` : ''}${c.flags.length ? `<ul class="flags">${c.flags.map(f => `<li>${TICK[f.level]}<div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p></div></li>`).join('')}</ul>` : c.stale ? `<p class="empty">No findings: SEC's data for this company stops at ${fy(last.end)}, more than two years ago.</p>` : '<p class="empty">No screen fired in either direction: every score sits in its middle band.</p>'}</div>
+    <div><h2 id="hb">Beneish breakdown, ${fy(last.end)}</h2>${b ? `<div class="scroll" tabindex="0" role="region" aria-label="Beneish indexes, scrolls sideways"><table aria-labelledby="hb"><thead><tr><th scope="col">Index</th><th scope="col">Value</th><th scope="col">Versus the study's firms</th></tr></thead><tbody>${Object.entries(BENEISH).map(([k, [man, non, label]]) => {
         const v = b.idx[k], lo = Math.min(v, non, man) - .1, hi = Math.max(v, non, man) + .1, at = t => ((t - lo) / (hi - lo) * 100).toFixed(1);
-        return `<tr><td><b>${k}</b><br><span class="note">${label}${(b.mixed || []).includes(k) ? ' · tags differ between years, set to 1' : b.imputed.includes(k) ? ' · not reported, set to 1' : ''}</span></td><td>${num(v, 3)}</td><td><div class="meter"><i class="non" style="left:${at(non)}%"></i><i class="man" style="left:${at(man)}%"></i><i class="you" style="left:${at(v)}%"></i></div></td></tr>`;
-      }).join('')}</tbody></table></div><div class="legend"><span><i style="background:var(--ink);border-radius:50%"></i>${esc(c.ticker)}</span><span><i style="background:var(--red)"></i>Study average, flagged sample</span><span><i style="background:var(--green)"></i>Study average, comparison sample</span></div>` : `<p class="empty">${c.financial ? 'Not computed: the company reports no current assets and no cost of revenue.' : last.break ? esc(last.break) : last.m_why ? esc(last.m_why) : 'Too few line items reported to compute the model.'}</p>`}${last.pair_note ? `<p class="note">${esc(last.pair_note)}</p>` : ''}</div>
+        return `<tr><th scope="row"><b>${k}</b><br><span class="note">${esc(label)}${(b.mixed || []).includes(k) ? ' · tags differ between years, set to 1' : b.imputed.includes(k) ? ' · not reported, set to 1' : ''}</span></th>${cell(num(v, 3))}<td><span class="sr">Study averages: flagged sample ${num(man, 3)}, comparison sample ${num(non, 3)}</span><div class="meter" aria-hidden="true"><i class="non" style="left:${at(non)}%"></i><i class="man" style="left:${at(man)}%"></i><i class="you" style="left:${at(v)}%"></i></div></td></tr>`;
+      }).join('')}</tbody></table></div><div class="legend"><span><i style="background:var(--ink);border-radius:50%"></i>${esc(c.ticker)}</span><span><i style="background:var(--red)"></i>Study average, flagged sample</span><span><i style="background:var(--green)"></i>Study average, comparison sample</span></div>` : `<p class="empty">${c.financial ? 'Not computed: the company reports no current assets and no cost of revenue.' : last.break ? 'Not scored for this year: the reason is under “What the working paper says”.' : last.m_why ? esc(last.m_why) : 'Too few line items reported to compute the model.'}</p>`}${last.pair_note ? `<p class="note">${esc(last.pair_note)}</p>` : ''}</div>
   </div></section>
-  ${pio ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>Piotroski checks: ${pio.f} of ${pio.of} passed</h2><div class="checks">${pio.checks.map(k => `<div class="check">${k.ok == null ? '<span class="tm" style="width:22px;text-align:center;color:var(--slate)">–</span>' : k.ok ? TICK.green : TICK.red}<span>${k.name}${k.ok == null ? ` <span class="note">(${k.mixed ? 'tags differ between years' : 'no data'})</span>` : ''}</span></div>`).join('')}</div></div></section>` : ''}
-  <section class="band" style="padding-top:0"><div class="wrap"><h2>The numbers behind it</h2><div class="scroll"><table><thead><tr><th>Fiscal year</th>${ys.map(y => `<th>${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
-    ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => nm(y, 'gm', pct(y.gm))], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => nm(y, 'dio', num(y.dio, 0))], ['Days payables', y => nm(y, 'dpo', num(y.dpo, 0))], ['Total assets', y => money(y.ta)]]
-      .map(([l, f]) => `<tr><td>${l}</td>${ys.map(y => `<td>${f(y)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}. <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing also tags revenue under a second tag with a different figure for ${two.join(', ')}. This page uses the first figure of each pair. The second can be a part of revenue or another total, and ratios built on revenue would differ with it.` : ''}${aside.length ? ` The filing also tags revenue under two tags 1,000 or 1,000,000 times apart for ${aside.join('; ')}.` : ''}</p></div></section>`;
-  PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
+  ${pio ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>Piotroski checks: ${pio.f} of ${pio.of} passed</h2><div class="checks">${pio.checks.map(k => `<div class="check">${k.ok == null ? '<span class="tm" aria-hidden="true" style="width:22px;text-align:center;color:var(--slate)">–</span>' : k.ok ? TICK.green.replace('No flag', 'Check passed') : TICK.red.replace('Red flag', 'Check not passed')}<span>${k.name}${k.ok == null ? ` <span class="note">(${k.mixed ? 'tags differ between years' : 'no data'})</span>` : ''}</span></div>`).join('')}</div></div></section>` : ''}
+  <section class="band" style="padding-top:0"><div class="wrap"><h2 id="hn">The numbers behind it</h2><p class="note hint" id="hint">The table is wider than the screen: scroll or swipe it sideways for every year.</p><div class="scroll cue" tabindex="0" role="region" aria-label="Figures by fiscal year, scrolls sideways"><table aria-labelledby="hn"><thead><tr><th scope="col">Fiscal year</th>${ys.map(y => `<th scope="col">${fy(y.end)}</th>`).join('')}</tr></thead><tbody>
+    ${[['Revenue', y => money(y.rev)], ['Revenue growth', y => pct(y.growth)], ['Gross margin', y => nm(y, 'gm', pct(y.gm))], ['Net income', y => money(y.ni)], ['Operating cash flow', y => money(y.cfo)], ['Cash conversion', y => num(y.cash_conv)], ['Accruals ÷ avg. assets', y => pct(y.accruals)], ['Days sales outstanding', y => num(y.dso, 0)], ['Days inventory', y => nm(y, 'dio', num(y.dio, 0))], ['Days payables', y => nm(y, 'dpo', num(y.dpo, 0))], ['Total assets', y => money(y.ta)], ["Altman Z''", y => zv(y.z)], ['Beneish M-score', y => num(y.m)], ['Piotroski F-score', y => num(y.f, 0)]]
+      .map(([l, f]) => `<tr><th scope="row">${l}</th>${ys.map(y => cell(f(y))).join('')}</tr>`).join('')}
+  </tbody></table></div><p class="note">From ${esc(c.name)}'s ${form} XBRL data${c.currency && c.currency !== 'USD' ? `, in ${esc(c.currency)}` : ''}.${ys.some(y => y.nm) ? ' n/m: cost of revenue gives a gross margin outside −100% to 100%, so ratios built on it mean nothing.' : ''}${ys.slice(0, -1).some(y => y.break) ? ' Not compared with the year before:' + ys.slice(0, -1).filter(y => y.break).map(y => ` ${fy(y.end)}: ${esc(y.break)}`).join('') : ''} <a href="${String(c.source).startsWith('https://www.sec.gov/') ? esc(c.source) : 'https://www.sec.gov/edgar/search/'}">Open the filings on SEC EDGAR</a>.${two.length ? ` The filing also tags revenue under a second tag with a different figure for ${two.join(', ')}. This page uses the first figure of each pair. The second can be a part of revenue or another total, and ratios built on revenue would differ with it.` : ''}${aside.length ? ` The filing also tags revenue under two tags 1,000 or 1,000,000 times apart for ${aside.join('; ')}.` : ''}${c.slug ? ` <a href="c/${esc(c.slug)}/">Plain page to share</a> · <a href="csv/${esc(c.slug)}.csv">CSV</a>.` : ''}</p></div></section>`;
+  if (!c.financial) PANES.forEach((p, i) => chart($('#pane' + i), ys, p));
+  fit.disconnect(); document.querySelectorAll('.scroll[role=region], .scroll[role=region] > table').forEach(e => fit.observe(e));
   document.title = `${c.ticker} · Tickmark`;
+  $('#live').textContent = `${c.ticker}, ${c.name}: the screens give ${reds} ${headline}`; $('#alert').textContent = '';
 }
 
 // One list for chips and search: embedded companies (CLI report) or the hosted index (fetched on demand).
 const remote = DATA && DATA.remote;
-let entries = companies.map(c => ({t: c.ticker, n: c.name, lv: worst(c), c}));
+// Search keys, the same in site.js: NFKC, curly apostrophe to straight, punctuation dropped, whitespace (no-break spaces
+// too) collapsed. Tickers also match with spaces dropped (brk b, brk.b, BRK-B), and every other ticker SEC lists counts.
+const norm = v => String(v ?? '').normalize('NFKC').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+const keyed = x => ({...x, k: norm(x.t).replace(/ /g, ''), nn: norm(x.n), nc: norm(x.n).replace(/ /g, ''), a: (x.a || []).map(t => norm(t).replace(/ /g, ''))});
+const rank = (x, s) => { const c = s.replace(/ /g, ''); return x.k === c || x.a.includes(c) ? 0 : (x.nn + ' ').startsWith(s + ' ') || (s.length >= 4 && x.nn.startsWith(s)) ? 1 : x.k.startsWith(c) || x.a.some(a => a.startsWith(c)) ? 2 : x.nn.startsWith(s) ? 3 : x.nn.includes(s) ? 4 : x.nc.includes(c) ? 5 : 9; };
+let entries = companies.map(c => keyed({t: c.ticker, n: c.name, lv: worst(c), c}));
 const cache = {};
 let want = 0;
 
-function message(title, body) {
-  $('#main').innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)}</h1><p class="empty">${esc(body)}</p></div></section>`;
+// A load failure is an alert; anything else is read out politely.
+function message(title, body, fail) {
+  $('#main').innerHTML = `<section class="band"><div class="wrap"><h1 tabindex="-1">${esc(title)}</h1><p class="empty">${esc(body)}</p></div></section>`;
+  document.title = `${title} · Tickmark`;
+  $('#live').textContent = fail ? '' : `${title}. ${body}`; $('#alert').textContent = fail ? `${title}. ${body}` : '';
 }
 function skeleton() {
   $('#main').innerHTML = `<section class="band" aria-busy="true"><div class="wrap hero"><div class="slab sk" style="min-height:420px"></div><div class="multi">${'<div class="pane sk" style="min-height:200px"></div>'.repeat(4)}</div></div></section>`;
 }
 
-async function pick(t) {
+// focus: after a search, move to the result's heading so keyboard and screen-reader users land on it.
+async function pick(t, focus) {
+  const land = () => focus && $('#main h1').focus();
   const mine = ++want;  // first, so any earlier in-flight fetch can't paint over this result
   t = (t || '').toUpperCase();
   const e = t ? entries.find(x => x.t === t) : entries.find(x => x.t === (remote ? remote.featured[0]?.[0] : companies[0]?.ticker)) || entries[0];
-  if (!e) return message(`No annual-report data for ${t}`, 'Tickmark covers companies that file 10-K, 20-F or 40-F annual reports with the SEC in XBRL. Try another name or ticker.');
+  if (!e) return message(`No annual-report data for ${t}`, 'Tickmark covers companies that file 10-K, 20-F or 40-F annual reports with the SEC in XBRL. Try another name or ticker.'), land();
   let c = e.c || cache[e.cik];
   if (!c) {
     skeleton();
@@ -246,29 +290,29 @@ async function pick(t) {
       c = cache[e.cik] = await r.json();
       if (!Array.isArray(c.years) || c.years.length < 2) throw new Error('bad data');
     } catch (err) {
-      if (mine === want) message(`Couldn't load ${e.t}`, 'The data file did not load. Check your connection and try again.');
+      if (mine === want) message(`Couldn't load ${e.t}`, 'The data file did not load. Check your connection and try again.', true), land();
       return;
     }
   }
   if (mine !== want) return;  // a later click won
-  show({...c, ticker: e.t});  // the share class they picked, e.g. GOOG not GOOGL
+  show({...c, ticker: e.t, slug: e.s});  // the share class they picked, e.g. GOOG not GOOGL
   document.querySelectorAll('#chips button').forEach(bt => bt.setAttribute('aria-pressed', bt.dataset.t === e.t));
   if (location.hash.slice(1) !== e.t.toLowerCase()) history.replaceState(null, '', '#' + e.t.toLowerCase());
+  land();
 }
 
 function start() {
   const chips = remote ? remote.featured.map(([t, lv]) => ({t, lv})) : entries;
-  $('#chips').innerHTML = chips.map(x => `<button type="button" data-t="${esc(x.t)}" aria-pressed="false"><span class="dot ${esc(x.lv)}"></span>${esc(x.t)}</button>`).join('');
-  $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.t); });
+  $('#chips').innerHTML = chips.map(x => `<button type="button" data-t="${esc(x.t)}" aria-pressed="false"><span class="dot ${esc(x.lv)}" aria-hidden="true"></span>${esc(x.t)}<span class="sr">, ${LV[x.lv] || ''}</span></button>`).join('');
+  $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.getAttribute('aria-pressed') !== 'true') pick(b.dataset.t); });
   const q = $('#q'), ql = $('#ql');
   let hits = [], sel = 0;
-  const paint = () => { ql.innerHTML = hits.map((x, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(x.t)}"><span><span class="dot ${esc(x.lv)}"></span> ${esc(x.n)}</span><b>${esc(x.t)}</b></li>`).join('') || `<li class="empty">No SEC annual-report filer by that name or ticker${remote ? '' : ' in this report'}.</li>`; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); };
-  const close = () => { ql.hidden = true; q.setAttribute('aria-expanded', 'false'); };
-  const choose = t => { pick(t); q.value = ''; close(); q.blur(); };
-  const rank = (x, s) => { const t = x.t.toLowerCase(), n = x.n.toLowerCase(); return t === s ? 0 : t.startsWith(s) ? 1 : n.startsWith(s) ? 2 : n.includes(s) ? 3 : 9; };
+  const paint = () => { ql.innerHTML = hits.map((x, i) => `<li role="option" id="o${i}" aria-selected="${i === sel}" data-t="${esc(x.t)}"><span><span class="dot ${esc(x.lv)}" aria-hidden="true"></span> ${esc(x.n)}</span><b>${esc(x.t)}</b><span class="sr">, ${LV[x.lv] || ''}</span></li>`).join('') || `<li class="empty" role="option" id="o0" aria-disabled="true" aria-selected="false">No Tickmark page matches that name or ticker${remote ? '' : ' in this report'}. Search reads current SEC names and tickers, so former names such as Google or Facebook are not matched.</li>`; ql.hidden = false; q.setAttribute('aria-expanded', 'true'); q.setAttribute('aria-activedescendant', 'o' + sel); };
+  const close = () => { ql.hidden = true; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); };
+  const choose = t => { q.value = ''; close(); pick(t, true); };
   q.addEventListener('input', () => {
-    const s = q.value.trim().toLowerCase(); sel = 0;
-    if (!s) hits = chips.map(c => entries.find(x => x.t === c.t)).filter(Boolean).slice(0, 12);
+    const s = norm(q.value); sel = 0;
+    if (!s) hits = q.value.trim() ? [] : chips.map(c => entries.find(x => x.t === c.t)).filter(Boolean).slice(0, 12);
     else { const r = []; for (const x of entries) { const k = rank(x, s); if (k < 9) r.push([k, x]); } hits = r.sort((a, b) => a[0] - b[0]).slice(0, 12).map(h => h[1]); }
     paint();
   });
@@ -276,7 +320,7 @@ function start() {
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % Math.max(hits.length, 1); paint(); }
     else if (e.key === 'Enter') { const s = q.value.trim().toUpperCase(); choose(hits[sel] ? hits[sel].t : s); }
-    else if (e.key === 'Escape') close();
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }  // one press: the browser would also clear the box
   });
   ql.addEventListener('mousedown', e => { const li = e.target.closest('li[data-t]'); if (li) { e.preventDefault(); choose(li.dataset.t); } });
   q.addEventListener('blur', () => setTimeout(close, 100));
@@ -288,8 +332,8 @@ function start() {
 if (remote) {
   skeleton();
   fetch(remote.data + 'index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(rows => { entries = rows.map(([t, n, cik, lv]) => ({t, n, cik, lv})); start(); })
-    .catch(() => message('Company list did not load', 'Check your connection and reload the page.'));
+    .then(rows => { entries = rows.map(([t, n, cik, lv, s, a]) => keyed({t, n, cik, lv, s, a})); start(); })
+    .catch(() => message('Company list did not load', 'Check your connection and reload the page.', true));
 } else if (!companies.length) {
   message('No companies in this report', 'Run python3 -m tickmark AAPL MSFT to build one.');
 } else start();
