@@ -15,3 +15,4 @@ jobs:
         run: |
           sed -n '/<script>$/,/<\/script>/p' tickmark/template.html | sed '1d;$d' > page.js
           node --check page.js
+          node --check tickmark/site.js

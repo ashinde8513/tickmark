@@ -634,17 +634,20 @@ class Meaningless(unittest.TestCase):
 BANNED = re.compile(r"manipulat|fraud|bankrupt|going.concern|likely to|\b(buy|sell|avoid|watch|clean)\b", re.I)
 
 
+# Latest years that score M, Z'' and F in each zone, each compared with row(**BASE).
+PROFILES = [{"rev": 160.0, "cogs": 110.0, "rec": 40.0, "ni": 30.0, "ni_cont": 30.0, "cfo": -5.0, "ta": 140.0},
+            {"inv": 30.0, "ni": 40.0, "cfo": 5.0, "re": -80.0, "ca": 20.0, "cl": 60.0},
+            {"cfo": 30.0}, {"ta": 0.01, "ca": 0.005, "re": 0.0, "ebit": 0.0},
+            {"ca": 30.0, "cl": 30.0, "ebit": 10.0},
+            {"ni": 2.0, "cfo": 1.0, "ca": 30.0, "ltd": 40.0, "shares": 12.0, "rev": 95.0, "cogs": 60.0}]
+
+
 class Wording(unittest.TestCase):
     def findings(self):
         """Every finding sentence the models can write, from profiles that score M, Z'' and F in each zone."""
         prev = row(**BASE)
-        profiles = [row(**{**BASE, "rev": 160.0, "cogs": 110.0, "rec": 40.0, "ni": 30.0, "ni_cont": 30.0, "cfo": -5.0, "ta": 140.0}),
-                    row(**{**BASE, "inv": 30.0, "ni": 40.0, "cfo": 5.0, "re": -80.0, "ca": 20.0, "cl": 60.0}),
-                    row(**{**BASE, "cfo": 30.0}), row(**{**BASE, "ta": 0.01, "ca": 0.005, "re": 0.0, "ebit": 0.0}),
-                    row(**{**BASE, "ca": 30.0, "cl": 30.0, "ebit": 10.0}),
-                    row(**{**BASE, "ni": 2.0, "cfo": 1.0, "ca": 30.0, "ltd": 40.0, "shares": 12.0, "rev": 95.0, "cogs": 60.0})]
         out = []
-        for cur in profiles:
+        for cur in (row(**{**BASE, **x}) for x in PROFILES):
             years = metrics([prev, cur])
             out += [t for f in flags(years, False) for t in f[1:]]
             out += [years[-1].get(k) for k in ("break", "m_why", "pair_note") if years[-1].get(k)]

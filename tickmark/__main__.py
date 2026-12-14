@@ -16,7 +16,7 @@ def run(tickers):
     for t in tickers:
         try:
             cik, name = lookup(t)
-            out.append(analyze(t, cik, name, company_facts(cik)))
+            out.append(analyze(t, cik, name, company_facts(cik), date.today().isoformat()))
             print(f"  {t.upper():6} ok  {len(out[-1]['flags'])} findings", file=sys.stderr)
         except Exception as e:  # one bad ticker shouldn't sink a batch
             print(f"  {t.upper():6} skipped: {e}", file=sys.stderr)

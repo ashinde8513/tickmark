@@ -4,15 +4,26 @@ An earnings-quality screen for any company that files annual reports with the SE
 Give it tickers; it returns a one-page working paper with:
 
 - **Beneish M-score**: the eight-ratio model from Beneish's 1999 study (cut-off -1.78), with each index plotted against the study's averages for its flagged sample and its comparison sample.
-- **Altman Z''**: bankruptcy risk, book-equity form, so no share price is needed.
+- **Altman Z''**: financial-distress score, book-equity form, so no share price is needed.
 - **Piotroski F-score**: nine pass-or-fail checks on profitability, leverage, liquidity and efficiency.
 - **Cash conversion and Sloan accruals**: whether reported profit shows up as operating cash.
 - **Working-capital drift**: days sales outstanding, inventory and payables over six years.
-- Plain-English findings, each marked with an auditor's tickmark: red, look closer, or clean.
+- Plain-English findings, each marked with an auditor's tickmark: red, look closer, or no flag.
 
 Stdlib-only Python 3.10+. No API keys, no accounts.
 
-**Live:** [ashinde8513.github.io/tickmark](https://ashinde8513.github.io/tickmark/) screens about 6,000 companies: US filers plus foreign ones such as SAP, Toyota and TSMC. It is rebuilt every night from SEC's bulk data.
+**Live:** [ashinde8513.github.io/tickmark](https://ashinde8513.github.io/tickmark/) screens about 5,960 companies (572 on IFRS in a local build on 2026-12-07 from SEC's 2026-12-04 bulk file): US filers plus foreign ones such as SAP, Toyota and TSMC. It is rebuilt every night from SEC's bulk data.
+
+The hosted site has:
+
+- **A page per company** at `c/<ticker>/` (for example `c/aapl/`, `c/brk-b/`): scores, findings, a plain-language reading and six years of figures, readable without JavaScript, with its own title, description, canonical link, Open Graph tags and JSON-LD. Other common-share tickers SEC lists under the same filer (GOOG beside GOOGL) redirect to one canonical page. Preferred shares, warrants, units and rights get no page, but search finds the filer's page by them; a filer SEC lists only under such tickers is left out. Revenue, net income, operating cash flow and total assets link to the filing's index page on EDGAR: the address is built from EDGAR's address pattern and the accession number in SEC's data, and the links are not fetched or checked at build time.
+- **Rankings** under `screens/`: scored companies by Beneish M, Altman Z'', Piotroski F, cash conversion or accruals, sortable and filterable in the browser. Left out: companies with no current assets and no cost of revenue, data more than two years old, or a latest year that is not scored (a break). A company with no revenue under the tags read is not a break: it is ranked on the scores it has, with no Beneish M-score.
+- **A method page** at `method/`: each model's formula, thresholds, why it misfires, and who is not scored.
+- **Search** by company name or ticker on every page, keyboard accessible.
+- `sitemap.xml`, `robots.txt` and `404.html`.
+- A Content-Security-Policy meta tag on every page: scripts only from the site's own `site.js`, plus the home page's two inline scripts by SHA-256 hash; inline styles are allowed because the pages use style attributes.
+
+A model flag is not an accusation and is not investment advice. Models misfire.
 
 ## Run it
 
@@ -32,6 +43,23 @@ python3 -m tickmark.bulk companyfacts.zip tickers.json site
 ```
 
 CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMARK_CACHE`).
+
+## Open data
+
+Every figure is free to reuse, as CSV:
+
+- All companies, one row each: `https://ashinde8513.github.io/tickmark/data/summary.csv`
+  Columns: `ticker, cik, name, page_url, csv_url, taxonomy, form, currency, fiscal_year_end, flag_level, red_flags, amber_flags, beneish_m, altman_z, piotroski_f, cash_conversion, accruals_to_assets, revenue, net_income, no_current_assets_or_cost_of_revenue, data_over_two_years_old, revenue_other_total`
+- One company, one row per fiscal year: `https://ashinde8513.github.io/tickmark/csv/<ticker>.csv` (lower case, `.` and other punctuation become `-`: `brk-b.csv`)
+  Columns: `fiscal_year_end, currency, revenue, net_income, operating_cash_flow, total_assets, revenue_growth, gross_margin, cash_conversion, accruals_to_assets, days_sales_outstanding, days_inventory, days_payables, beneish_m, altman_z, piotroski_f, revenue_filing_accession, revenue_other_total`
+
+Column names are stable: new columns are only added at the end. `revenue_other_total` is a second revenue figure the filing tags for that year under another tag, more than 2% away from `revenue`, when the filing's own arithmetic does not settle which one is the income-statement total. It can be a part of revenue or another total; blank otherwise. Ratios are decimals (0.25 is 25%); amounts are in the company's reporting currency (`currency` column); blank means not reported or not computable. Text that starts with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet will not run it.
+
+**Google Sheets:** in any cell, `=IMPORTDATA("https://ashinde8513.github.io/tickmark/data/summary.csv")`. For one company, use its CSV address instead. Sheets refreshes it about once an hour.
+
+**Excel (Power Query):** Data > Get Data > From Other Sources > From Web, paste the CSV address, then Load. Data > Refresh All pulls the latest nightly build.
+
+The ranking pages read `screens/screens.json` (compact rows: slug, ticker, name, flag level, fiscal year end, M, Z'', F, cash conversion, accruals) and each company's full figures are in `data/<cik>.json`. Those two are internal formats and may change; the CSVs will not.
 
 ## How the numbers are built
 
@@ -56,12 +84,17 @@ CLI responses are cached for a day in `~/.cache/tickmark` (override with `TICKMA
 - Cash conversion is left blank when it would exceed 10x, which happens when net income is near zero and the ratio stops meaning anything.
 - Under IFRS, where fallback tags differ in scope (receivables, debt, payables, PP&E, depreciation, operating profit, net profit, share count), a company's series uses one tag: the first that covers the two newest years. Years without it stay blank rather than mixing two definitions.
 - Companies that report no current assets and no cost of revenue (banks, insurers, some holding companies) get a caveat instead of scores.
+- A company whose latest annual figures end more than two years before the build gets no findings and no place in the rankings; its page says where SEC's data stops.
+- Altman Z'' needs retained earnings. Filers that tag none (some IFRS filers) get no Z'' for those years; the figure is never derived from other equity lines.
 
 ## Limits
 
-Screens tell you which filing to read and where to look. They are not verdicts and not investment advice.
+Screens tell you which filing to read and where to look. A model flag is not an accusation and is not investment advice; models misfire.
+Search engines read `robots.txt` only at a domain's root, so the copy at `/tickmark/robots.txt` is a pointer for people; submit `sitemap.xml` in Google Search Console instead.
 XBRL tags vary by filer; check the filing before relying on any single figure.
 SEC's bulk data can lag a filer's newest annual report. As of December 2026 it has no figures from IFRS annual reports filed after mid-April 2026 (about 175 companies, TSMC, Toyota and Sony among them). The page says so when a company's latest year in the data is more than about 16 months old.
+
+A company is marked stale when its latest annual figures in SEC's XBRL data end more than two years (730 days) before the nightly build: a fiscal year that ended on 31 December 2024 with nothing newer is marked stale from the build of 1 January 2027. Many foreign filers land there each January, because SEC's company-facts file lags their 20-F and 40-F filings: the newer report can be on EDGAR while the file still stops a year earlier. Their pages show the figures and where the data stops, with no findings and no place in the rankings. The build refuses to publish when fewer than 3,500 companies are ranked (`MIN_RANKED` in `tickmark/bulk.py`).
 
 Known gaps, counted on SEC's bulk file of 2026-12-09 (5,977 companies):
 
@@ -81,6 +114,7 @@ Known gaps, counted on SEC's bulk file of 2026-12-09 (5,977 companies):
 - `tickmark/template.html`: the report page. The CLI fills in the data.
 - `tests/`: unit tests for extraction, each model, findings and HTML escaping.
 - `tickmark/bulk.py`: scores every filer in SEC's nightly `companyfacts.zip` into a static site (one JSON file per company plus a ticker index).
+- `tickmark/site.py`: the static pages (company, rankings, method, 404), sitemap, robots.txt and CSVs. `tickmark/site.js` is the one script they share (search, sortable rankings); their stylesheet is built from `template.html`'s.
 - `.github/workflows/publish.yml`: runs `bulk.py` at 07:00 UTC daily and deploys to GitHub Pages. Needs the repo variable `TICKMARK_UA`.
 
 A [Resonance Ventures](https://resonance-ventures.com) project. MIT licensed.
