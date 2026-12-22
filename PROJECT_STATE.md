@@ -1,10 +1,10 @@
 # PROJECT STATE — tickmark
 
-Last updated: 2026-12-14
+Last updated: 2026-12-22
 
 ## Current status
 - Stdlib Python CLI + HTML report: Beneish M, Altman Z'', Piotroski F, cash conversion and accruals from SEC annual-report XBRL company facts (10-K, 20-F, 40-F; US GAAP and IFRS).
-- 149 unit tests (`python3 -m unittest`; the page-script tests run under node and skip without it) plus syntax checks of the page script and `tickmark/site.js`, run in GitHub Actions on every push.
+- 157 unit tests (`python3 -m unittest`; the page-script tests run under node and skip without it) plus syntax checks of the page script and `tickmark/site.js`, run in GitHub Actions on every push.
 - Hosted any-ticker site: `.github/workflows/publish.yml` runs nightly at 07:00 UTC, downloads SEC `companyfacts.zip`, runs `python -m tickmark.bulk`, deploys to GitHub Pages (build type: workflow): https://ashinde8513.github.io/tickmark/
 - First full build (2026-12-04): 4,790 companies / 5,807 tickers scored in 58 s, 220 MB RSS, 30 MB site. Skipped 2,175: under two 10-K years, IFRS foreign filers, funds.
 - Publish guards in `tickmark/bulk.py`: the build exits without writing an index when fewer than 4,000 companies score (`MIN_COMPANIES`), fewer than 300 are on IFRS (`MIN_IFRS`), more than 30% of ticker-listed filers are skipped (`MAX_SKIP`), or fewer than 3,500 companies are ranked (`MIN_RANKED`; 4,605 on the 2026-12-09 file).
@@ -38,6 +38,8 @@ Last updated: 2026-12-14
 
 ## Recent sessions
 <!-- SESSIONS:newest-first -->
+### 2026-12-22 — Muse — SEC/XBRL audit, sec tests, state freshness
+- `python3 -m unittest`: 157 tests OK (was 149). HEAD `29348d2` matches the cached `origin/main` ref (0 ahead / 0 behind); a live `git fetch` failed on DNS in the sandbox, so live `origin/main` beyond the cached ref is unverified. No dead Python functions or unused imports found. Added `tests/test_sec.py` (the SEC lookup/cache layer had no tests) and XBRL edge tests: same-day `10-K/A` wins, 53-week (371-day) flow years count while 349/381-day spans do not, and instant facts carrying a `start` are ignored. Hardened `_annual`, `_currency` and `_form` in `tickmark/analyze.py` so one malformed unit entry (missing `end`/`filed`/`val`) is skipped instead of sinking the whole company.
 ### 2026-12-11 — Claude — KPI layout restored, three tests
 - KPIs back to 2 by 2 (`repeat(2,minmax(0,1fr))`), with `overflow-wrap:break-word` on `body` for doubled text: 2 by 2 on 5 pages at 1280, 1024, 768, 375 and 320 px, static and interactive, in Chromium and WebKit; doubled text scrolls 0 px at 375 and 320 on 5 static and 5 interactive pages; 0 of 5,999 Chromium loads scroll at 320 px. The review's three surviving planted faults now fail the tests; data, CSVs and rankings unchanged.
 ### 2026-12-11 — Claude — Re-check fixes of the merge commit
