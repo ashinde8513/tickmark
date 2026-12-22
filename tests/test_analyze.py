@@ -48,6 +48,39 @@ class Extract(unittest.TestCase):
         self.assertEqual([r["rev"] for r in rows], [90, 101])
         self.assertEqual(rows[1]["ta"], 1000)
 
+    def test_same_day_amendment_wins_and_malformed_entries_are_skipped(self):
+        facts = {"facts": {"us-gaap": {
+            "Revenues": {"units": {"USD": [
+                fact(100, "2024-12-31", "2025-02-01", "2024-01-01"),
+                fact(101, "2024-12-31", "2025-02-01", "2024-01-01", form="10-K/A"),  # same-day amendment wins
+                {"end": "2024-12-31", "form": "10-K", "filed": "2025-03-01"},  # no val: skipped, not fatal
+                {"val": 999, "form": "10-K", "filed": "2025-03-01"},  # no end: skipped, not fatal
+            ]}},
+            "NetIncomeLoss": {"units": {"USD": [fact(10, "2024-12-31", "2025-02-01", "2024-01-01")]}},
+            "Assets": {"units": {"USD": [
+                fact(1000, "2024-12-31", "2025-02-01", "2024-01-01"),  # instant carrying a start: ignored
+                fact(900, "2024-12-31", "2025-02-01"),
+            ]}},
+        }}}
+        rows, _ = extract(facts)
+        self.assertEqual(rows[-1]["rev"], 101)
+        self.assertEqual(rows[-1]["ta"], 900)
+
+    def test_flow_period_must_be_about_a_year_including_53_week_years(self):
+        def rev(days):
+            facts = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [
+                fact(100, "2023-12-30", "2024-02-01", "2022-12-31"),  # 364 days: 52-week year
+                fact(110, "2024-12-31", "2025-02-01", "2024-01-01"),
+            ]}}}}}
+            # rebuild the second fact at the requested span by shifting its start
+            from datetime import date, timedelta
+            start = (date(2024, 12, 31) - timedelta(days=days)).isoformat()
+            facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"][1] = fact(110, "2024-12-31", "2025-02-01", start)
+            return [r["rev"] for r in extract(facts)[0]]
+        self.assertEqual(rev(371), [100, 110])  # 53-week year counts
+        self.assertEqual(rev(349), [100])  # too short: not a full year
+        self.assertEqual(rev(381), [100])  # too long: not a single year
+
     def test_sga_built_from_parts(self):
         facts = {"facts": {"us-gaap": {
             "Revenues": {"units": {"USD": [fact(100, "2018-12-31", "2019-02-01", "2018-01-01")]}},

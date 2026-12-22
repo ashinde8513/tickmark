@@ -124,6 +124,8 @@ def _annual(facts, concept, kind, unit, accn=False):
     accn=True: end date -> accession number of that filing instead."""
     best = {}
     for f in facts.get(concept, {}).get("units", {}).get(unit, []):
+        if "end" not in f or "filed" not in f or (not accn and "val" not in f):
+            continue  # one malformed unit entry must not sink an otherwise readable company
         if not f.get("form", "").startswith(ANNUAL_FORMS):
             continue
         if kind == "flow":
@@ -147,7 +149,7 @@ def _currency(facts, concepts):
     seen = {}  # unit -> (newest end, count)
     for c in concepts:
         for unit, fs in facts.get(c, {}).get("units", {}).items():
-            ends = [f["end"] for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)]
+            ends = [f["end"] for f in fs if "end" in f and f.get("form", "").startswith(ANNUAL_FORMS)]
             if ends and len(unit) == 3 and unit.isascii() and unit.isalpha() and unit.isupper():  # ISO 4217 code
                 newest, n = seen.get(unit, ("", 0))
                 seen[unit] = (max(newest, max(ends)), n + len(ends))
@@ -271,7 +273,7 @@ def _agree(ms, i, j, a, b):
 def _form(facts, concepts):
     """The annual form of the newest figures (10-K, 20-F or 40-F), for wording and filing links."""
     newest = max(((f["end"], f["filed"], f["form"][:4]) for c in concepts for fs in facts.get(c, {}).get("units", {}).values()
-                  for f in fs if f.get("form", "").startswith(ANNUAL_FORMS)), default=None)
+                  for f in fs if "end" in f and "filed" in f and f.get("form", "").startswith(ANNUAL_FORMS)), default=None)
     return newest[2] if newest else "10-K"
 
 
